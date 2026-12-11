@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/banner.png" alt="Observed steady states and learned interaction kernels" width="100%">
+  <img src="docs/collective-patterns.png" alt="Experimental images of a hexagonal colloidal crystal, a school of fish swimming in one direction, and a school circling around its center" width="100%">
   <br>
-  <sub>Top: observed steady states. Bottom: true and learned kernels over the observed pairwise distances (grey).</sub>
+  <sub>Experimental images cropped from <a href="https://doi.org/10.3390/cryst6100126">Liu &amp; Cai (2016), Fig. 1b</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) and <a href="https://doi.org/10.1371/journal.pcbi.1002915.g001">Tunstrøm et al. (2013), Fig. 1A</a> (<a href="https://doi.org/10.1371/journal.pcbi.1002915">CC BY</a>).</sub>
 </p>
 
 This package learns the interaction kernels of agent-based models from snapshots of their steady states: static patterns, rigid flocks and milling.
