@@ -20,16 +20,22 @@ from learning_steady_states import metrics as mt
 from learning_steady_states import models
 from _plot import plot_kernels
 
-N, M, T = 40, 10, 200.0
-system, sample_x0 = models.fish(N, C_r=0.5)
-sample_v0 = lambda rng: rng.uniform(-0.1, 0.1, (N, 2))
-ens = ss.generate(system, sample_x0, M=M, rng=0, sample_v0=sample_v0, criterion=None, t_max=T)
-snap = ens.snapshots
-print(f"mean squared speed = {np.mean(np.sum(snap.v ** 2, -1)):.3f} (alpha / beta = 2)")
 
-spaces = ss.build_spaces(snap, dict(kind="bspline", P_tol=0.01, degree=3))
-learned, res = ss.learn(snap, spaces, force=system.force)
-r = res[0]
-print(f"{r.regime}, rms of the right-hand side = {r.rhs_rms:.1e}, dim H = {r.ops.n}")
-print(f"relative error of phi^E = {mt.kernel_errors(snap, learned, system.phi_E, kind='relative')[(0, 0)]:.1e}")
-plot_kernels("second_order_kernel.png", snap, learned, system.phi_E, scale_free=False)
+def main():
+    N, M, T = 40, 10, 200.0
+    system, sample_x0 = models.fish(N, C_r=0.5)
+    sample_v0 = lambda rng: rng.uniform(-0.1, 0.1, (N, 2))
+    ens = ss.generate(system, sample_x0, M=M, rng=0, sample_v0=sample_v0, criterion=None, t_max=T)
+    snap = ens.snapshots
+    print(f"mean squared speed = {np.mean(np.sum(snap.v ** 2, -1)):.3f} (alpha / beta = 2)")
+
+    spaces = ss.build_spaces(snap, dict(kind="bspline", P_tol=0.01, degree=3))
+    learned, res = ss.learn(snap, spaces, force=system.force)
+    r = res[0]
+    print(f"{r.regime}, rms of the right-hand side = {r.rhs_rms:.1e}, dim H = {r.ops.n}")
+    print(f"relative error of phi^E = {mt.kernel_errors(snap, learned, system.phi_E, kind='relative')[(0, 0)]:.1e}")
+    plot_kernels("second_order_kernel.png", snap, learned, system.phi_E, scale_free=False)
+
+
+if __name__ == "__main__":
+    main()

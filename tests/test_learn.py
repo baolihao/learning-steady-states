@@ -76,6 +76,54 @@ def test_known_force_is_subtracted():
 
 def test_select_space_picks_the_affine_space_for_the_ring(ring_data):
     system, ens = ring_data
-    spec, table = dg.select_space(ens.snapshots, P_tols=(1.0, 0.5, 0.2), degrees=(1, 2, 3), clamped=True)
-    assert spec == dict(kind="bspline", P_tol=1.0, degree=1, clamped=True)
-    assert sum(row["admissible"] for row in table) == 1
+    # default entry: P_tol = 1 gives the global polynomials, and the affine space is selected
+    spec, table = dg.select_space(ens.snapshots)
+    assert spec["P_tol"] == 1.0 and spec["degree"] == 1
+    assert any(row["P_tol"] == 1.0 for row in table)
+
+
+def test_a_known_force_needs_the_observed_derivatives():
+    system = ss.InteractionSystem(np.zeros(6, int), {(0, 0): lambda r: 1 - r}, force=lambda x: -0.1 * x)
+    snap = ss.Snapshots(np.random.default_rng(0).uniform(0, 1, (3, 6, 2)), system.types)
+    spaces = ss.build_spaces(snap, dict(kind="bspline", P_tol=1.0, degree=1))
+    with pytest.raises(ValueError):
+        ss.learn(snap, spaces, force=system.force)
+    _, res = ss.learn(snap, spaces)                       # positions only, no force: static data
+    assert res[0].regime == "zero-rhs"
+
+
+def test_fixed_observable_subspace(ring_data):
+    system, ens = ring_data
+    snap = ens.snapshots
+    spaces = ss.build_spaces(snap, dict(kind="bspline", P_tol=0.2, degree=2))
+    _, clean = ss.learn(snap, spaces)
+    _, noisy = ss.learn(snap.with_position_noise(1e-3, rng=0), spaces, observable=clean)
+    assert noisy[0].W is clean[0].W and len(noisy[0].eigenvalues) == clean[0].W.shape[1]
+
+
+def test_rollout_uses_only_learned_kernels():
+    template = ss.InteractionSystem(np.zeros(4, int), {(0, 0): lambda r: 1 - r}, order=2,
+                                    phi_A={(0, 0): lambda r: 1.0 + 0 * r})
+    space = ss.BSplineSpace(np.array([0.0, 2.0]), degree=1)
+    learned = ss.LearnedKernels({(0, 0): space}, {(0, 0): np.zeros(space.dim)})
+    x = np.random.default_rng(0).uniform(0, 1, (4, 2))
+    v = np.random.default_rng(1).normal(size=(4, 2))
+    assert np.allclose(learned.as_system(template).velocity_field(x, v), 0.0)
+    known = learned.as_system(template, known_A=template.phi_A).velocity_field(x, v)
+    assert not np.allclose(known, 0.0)
+
+
+def test_fit_result_summary_and_unpacking():
+    system, x0 = models.ring(N=12)
+    snap = ss.generate(system, x0, M=3, rng=0, tol=1e-9).snapshots
+    fit = ss.learn(snap, ss.build_spaces(snap, dict(kind="bspline", P_tol=1.0, degree=1)))
+    learned, res = fit
+    assert learned is fit.kernels and res is fit.by_type
+    line = fit.summary()
+    assert line.startswith("type 0  zero-rhs") and line.endswith("null 1")
+
+
+def test_predator_prey_regimes():
+    for regime in ("static", "flock"):
+        system, x0 = models.predator_prey(regime)
+        assert system.K == 2 and x0(np.random.default_rng(0)).shape == (40, 2)

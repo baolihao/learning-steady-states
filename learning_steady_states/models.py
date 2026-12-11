@@ -44,14 +44,31 @@ def soccer_ball(N=40):
     return InteractionSystem(np.zeros(N, int), {(0, 0): phi}), uniform_square(N)
 
 
-def predator_prey(Ns=28, Np=12):
-    """Type 0 = prey (s), type 1 = predators (p). phi[(k, k')] is the action of k' on k."""
-    kernels = {
-        (0, 0): lambda r: 1.0 - 1.0 / cut(r, 0.01) ** 2,
-        (0, 1): lambda r: -0.5 / cut(r, 0.01) ** 2,
-        (1, 0): lambda r: 0.6 / cut(r, 0.01) ** 2,
-        (1, 1): lambda r: -(np.tanh(8.0 * (1.0 - cut(r, 0.01))) + 0.1) / cut(r, 0.01),
-    }
+def predator_prey(regime="static", Ns=28, Np=12):
+    """Two species, type 0 = prey (s), type 1 = predators (p). phi[(k, k')] is the action of k' on k.
+
+    regime="static": the prey settle around the predators at rest (Section 4.1.3), zero right-hand side.
+    regime="flock" : the group moves rigidly with a common velocity (Section 4.2.1), nonzero right-hand
+                     side; simulate it with criterion="flock".
+    """
+    if regime == "static":
+        rc = 0.01
+        kernels = {
+            (0, 0): lambda r: 1.0 - 1.0 / cut(r, rc) ** 2,
+            (0, 1): lambda r: -0.5 / cut(r, rc) ** 2,
+            (1, 0): lambda r: 0.6 / cut(r, rc) ** 2,
+            (1, 1): lambda r: -(np.tanh(8.0 * (1.0 - cut(r, rc))) + 0.1) / cut(r, rc),
+        }
+    elif regime == "flock":
+        rc = 0.1
+        kernels = {
+            (0, 0): lambda r: 2.0 - 1.0 / cut(r, rc) ** 2,
+            (0, 1): lambda r: -0.5 / cut(r, rc) ** 2,
+            (1, 0): lambda r: 0.5 / cut(r, rc) ** 2,
+            (1, 1): lambda r: -(np.tanh(4.0 * (1.0 - cut(r, rc))) + 0.5) / cut(r, rc),
+        }
+    else:
+        raise ValueError(f"unknown regime {regime!r}: use 'static' or 'flock'")
     types = np.array([0] * Ns + [1] * Np)
     prey, pred = uniform_disk(Ns, (0.0, 0.0), 0.4), uniform_disk(Np, (2.5, 0.0), 0.1)
     return InteractionSystem(types, kernels), lambda rng: np.concatenate([prey(rng), pred(rng)])

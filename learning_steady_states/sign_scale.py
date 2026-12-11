@@ -94,8 +94,16 @@ def _stopping_times(template, learned, scale, x0s, v0s, tol, criterion, **sim_kw
     T = []
     for m in range(len(x0s)):
         s = simulate(system, x0s[m], None if v0s is None else v0s[m], tol=tol, criterion=criterion, **sim_kwargs)
-        T.append(s.T_types)
+        T.append(s.T_types)                       # NaN for a type that never meets the criterion
     return np.array(T)
+
+
+def _ratio(T_learned, T_obs, valid):
+    """Mean of T_learned / T_obs over the valid entries of each type; NaN where none is usable."""
+    r = np.where(valid, T_learned / np.where(valid, T_obs, 1.0), np.nan)
+    with np.errstate(all="ignore"):
+        return np.array([np.nanmean(r[:, k]) if np.any(np.isfinite(r[:, k])) else np.nan
+                         for k in range(r.shape[1])])
 
 
 def recover_scale(template, learned: LearnedKernels, x0s, T_types, v0s=None, tol=1e-9, criterion="auto",
@@ -107,11 +115,20 @@ def recover_scale(template, learned: LearnedKernels, x0s, T_types, v0s=None, tol
     method   : "ratio" (closed form, K = 1), "search", or "auto" (ratio for K = 1, search otherwise).
     grid     : {k: candidate values of c_k} for the search. By default a geometric grid of 15 points
                over two decades around the stopping-time ratio of the unscaled kernels.
+
+    Only observed stopping times that are positive and finite enter: a type that met the criterion at
+    t = 0, or never met it, carries no information on its time scale. A learned run in which a type
+    never meets the criterion makes that candidate inadmissible.
     """
     T_types = np.asarray(T_types, float).reshape(len(x0s), -1)
     K = T_types.shape[1]
+    valid = np.isfinite(T_types) & (T_types > 0)
+    if not valid.any(axis=0).all():
+        raise ValueError("every type needs at least one positive, finite observed stopping time")
     T1 = _stopping_times(template, learned, {k: 1.0 for k in range(K)}, x0s, v0s, tol, criterion, **sim_kwargs)
-    ratio = (T1 / T_types).mean(0)
+    ratio = _ratio(T1, T_types, valid)
+    if not np.all(np.isfinite(ratio)):
+        raise RuntimeError("the unscaled learned dynamics does not meet the criterion: raise t_max")
     if method == "auto":
         method = "ratio" if K == 1 else "search"
     if method == "ratio":
@@ -119,7 +136,7 @@ def recover_scale(template, learned: LearnedKernels, x0s, T_types, v0s=None, tol
         if correct_tol:
             for _ in range(n_iter):
                 T1 = _stopping_times(template, learned, {0: 1.0}, x0s, v0s, tol / c, criterion, **sim_kwargs)
-                c_new = float((T1[:, 0] / T_types[:, 0]).mean())
+                c_new = float(_ratio(T1, T_types, valid)[0])
                 done = abs(c_new - c) <= 1e-8 * abs(c)
                 c = c_new
                 if done:
@@ -131,7 +148,8 @@ def recover_scale(template, learned: LearnedKernels, x0s, T_types, v0s=None, tol
 
     def objective(scale):
         T = _stopping_times(template, learned, scale, x0s, v0s, tol, criterion, **sim_kwargs)
-        return float(np.sum((T - T_types) ** 2))
+        d = (T - T_types)[valid]
+        return float(np.sum(d ** 2)) if np.all(np.isfinite(d)) else np.inf
 
     best, best_val = None, np.inf
     for combo in itertools.product(*[grid[k] for k in range(K)]):

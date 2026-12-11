@@ -84,16 +84,16 @@ class BSplineSpace(FunctionSpace):
     [b_p, b_{m-p}] and, with extrapolate=True, the polynomials of its first and last cells are continued
     over the rest of [r_min, r_max] and beyond. This needs at least 2 p + 2 breakpoints, so that the space
     contains the polynomials of degree p.
-    clamped=True: the end breakpoints are repeated p times, dim = (#cells) + p, and a single cell gives
-    the polynomials of degree p on [r_min, r_max].
+    clamped=True: the end breakpoints are repeated p times, dim = (#cells) + p.
+    A single cell (P_tol >= 1) always gives the polynomials of degree p on [r_min, r_max].
     """
 
     def __init__(self, breakpoints, degree=3, clamped=False, extrapolate=True):
         self.breakpoints = np.asarray(breakpoints, float)
         self.degree = int(degree)
-        self.clamped = clamped
         self.extrapolate = extrapolate
         p = self.degree
+        self.clamped = clamped = clamped or len(self.breakpoints) == 2
         if clamped:
             self.t = np.concatenate([[self.breakpoints[0]] * p, self.breakpoints, [self.breakpoints[-1]] * p])
         else:

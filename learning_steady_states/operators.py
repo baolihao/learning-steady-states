@@ -15,6 +15,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import scipy.sparse as sp
+from scipy.linalg import eigh
 
 from .basis import FunctionSpace
 from .data import PairBlock, Snapshots
@@ -96,3 +97,21 @@ def range_of_G(G, tol=1e-12):
     g, V = np.linalg.eigh(G)
     keep = g > tol * g.max()
     return V[:, keep] / np.sqrt(g[keep])
+
+
+def solve_spectrum(snap: Snapshots, k, spaces_E, spaces_A=None, ker_tol=1e-12, observable=None, vectors=True):
+    """Operators of receiving type k, a G_k-orthonormal basis W of the observable subspace (range G_k),
+    and the generalized eigenvalues of H_k on it, with the eigenvectors in the full coefficient layout
+    if vectors=True (otherwise None).
+
+    observable: a basis W to use instead of range(G_k), e.g. that of noise-free data, so that spectra
+    of perturbed data are computed on the same subspace (Appendix C). Used by learn and by
+    diagnostics.select_space, so that both follow the same numerical rules.
+    """
+    ops = assemble(snap, k, spaces_E, spaces_A)
+    W = range_of_G(ops.G, ker_tol) if observable is None else observable
+    A = W.T @ ops.H @ W
+    if not vectors:
+        return ops, W, eigh(A, eigvals_only=True), None
+    lam, U = eigh(A)
+    return ops, W, lam, W @ U

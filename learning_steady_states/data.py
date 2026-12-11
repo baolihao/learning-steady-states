@@ -6,6 +6,7 @@ and the observed accelerations dv/dt. Pairs are grouped by (receiving type k, so
 """
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 
@@ -121,23 +122,36 @@ class Ensemble:
     T: np.ndarray            # (M,) stopping times
     T_types: np.ndarray      # (M, K) first stopping time of each type
     states: List[SteadyState]
+    discarded: int = 0       # runs left out because they did not reach the criterion
 
 
-def generate(system: InteractionSystem, sample_x0, M, rng=None, sample_v0=None, **sim_kwargs):
+def generate(system: InteractionSystem, sample_x0, M, rng=None, sample_v0=None, keep_unconverged=False,
+             **sim_kwargs):
     """Simulate M independent initial conditions to a steady state (keyword arguments go to simulate).
 
     sample_x0(rng) -> (N, d) and sample_v0(rng) -> (N, d) draw the initial positions and velocities.
+    Runs that end at t_max or fail without meeting the criterion are left out, with a warning, unless
+    keep_unconverged=True. Runs with criterion=None (sampling at a fixed time) are always kept.
     """
     rng = np.random.default_rng(rng)
     x0s, v0s, states = [], [], []
+    discarded = 0
     for _ in range(M):
         x0 = sample_x0(rng)
         v0 = sample_v0(rng) if system.order == 2 else None
-        states.append(simulate(system, x0, v0, **sim_kwargs))
+        s = simulate(system, x0, v0, **sim_kwargs)
+        if s.status in ("t_max", "failed") and not keep_unconverged:
+            discarded += 1
+            continue
+        states.append(s)
         x0s.append(x0)
         v0s.append(v0)
+    if discarded:
+        warnings.warn(f"{discarded} of {M} runs did not reach the stopping criterion and were left out")
+    if not states:
+        raise RuntimeError("no run reached the stopping criterion: raise t_max or tol")
     snaps = Snapshots(np.stack([s.x for s in states]), system.types, system.order,
                       np.stack([s.v for s in states]) if system.order == 2 else None,
                       np.stack([s.deriv for s in states]))
     return Ensemble(snaps, np.stack(x0s), np.stack(v0s) if system.order == 2 else None,
-                    np.array([s.T for s in states]), np.stack([s.T_types for s in states]), states)
+                    np.array([s.T for s in states]), np.stack([s.T_types for s in states]), states, discarded)

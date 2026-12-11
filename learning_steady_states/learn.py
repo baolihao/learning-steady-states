@@ -12,14 +12,13 @@ problem and is solved directly.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Optional, Tuple
+from typing import Dict, NamedTuple, Optional, Tuple
 
 import numpy as np
-from scipy.linalg import eigh
 
 from .basis import FunctionSpace
 from .data import Snapshots
-from .operators import ReceivingOperators, assemble, range_of_G
+from .operators import ReceivingOperators, solve_spectrum
 
 
 @dataclass
@@ -41,6 +40,7 @@ class ReceivingResult:
     eigenvalues: Optional[np.ndarray] = None
     eigenvectors: Optional[np.ndarray] = None
     residual: Optional[float] = None
+    W: Optional[np.ndarray] = None      # G_k-orthonormal basis of the observable subspace used
 
 
 @dataclass
@@ -79,47 +79,83 @@ class LearnedKernels:
                 if key[0] == k:
                     d[key] = -d[key]
 
-    def as_system(self, template):
-        """The template system (types, order, force) driven by the learned kernels."""
-        return template.with_kernels(self.kernels_E(), self.kernels_A() if self.coef_A else None)
+    def as_system(self, template, known_E=None, known_A=None):
+        """The template system (types, order, known non-collective force) driven by the learned kernels.
+
+        Only learned kernels are used: the template's kernels are not inherited. Kernels that are known
+        rather than learned are passed explicitly as known_E, known_A = {(k, k'): phi}."""
+        phi_E = {**(known_E or {}), **self.kernels_E()}
+        phi_A = {**(known_A or {}), **self.kernels_A()} or None
+        return template.with_kernels(phi_E, phi_A)
 
 
-def learn(snap: Snapshots, spaces_E, spaces_A=None, force=None, regime="auto", rhs_tol=1e-6, ker_tol=1e-12):
+class FitResult(NamedTuple):
+    """What learn returns: the learned kernels and the outcome per receiving type.
+
+    Unpacks as before: learned, results = learn(...)."""
+
+    kernels: LearnedKernels
+    by_type: Dict[int, ReceivingResult]
+
+    def summary(self, null_tol=1e-10):
+        """One line per receiving type. For a zero right-hand side: the dimension of the space, the
+        observable dimension (rank G_k), lambda_1, lambda_2 and the number of null directions, i.e.
+        eigenvalues below null_tol * lambda_max, all of which fit the data equally well.
+        For least squares: the residual."""
+        lines = []
+        for k, r in sorted(self.by_type.items()):
+            head = f"type {k}  {r.regime:<13}  dim {r.ops.n:>4}  observable {r.W.shape[1]:>4}"
+            if r.regime == "zero-rhs":
+                lam = r.eigenvalues
+                l2 = lam[1] if len(lam) > 1 else float("nan")
+                null = int(np.sum(lam <= null_tol * lam[-1]))
+                lines.append(f"{head}  lambda_1 {lam[0]:9.1e}  lambda_2 {l2:9.1e}  null {null}")
+            else:
+                lines.append(f"{head}  residual {r.residual:9.1e}")
+        return "\n".join(lines)
+
+
+def learn(snap: Snapshots, spaces_E, spaces_A=None, force=None, regime="auto", rhs_tol=1e-6, ker_tol=1e-12,
+          observable=None):
     """Learn all kernels from the snapshots.
 
     spaces_E, spaces_A : {(k, k'): FunctionSpace}, e.g. from basis.build_spaces.
     force              : known non-collective force f^E(x) or f^EA(x, v), subtracted from the data.
+                         It needs the observed derivatives: pass zeros for a static state.
     regime             : "auto", "zero-rhs" or "least-squares". With "auto" a receiving type whose
                          right-hand side has type-weighted rms <= rhs_tol is treated as zero-rhs.
+                         Snapshots without derivatives and without a force are static data (zero-rhs).
     ker_tol            : relative threshold below which eigenvalues of G_k are treated as ker G_k.
-    Returns (LearnedKernels, {k: ReceivingResult}).
+    observable         : {k: W} or {k: ReceivingResult} fixing the observable subspace per receiving
+                         type, e.g. results of noise-free data (Appendix C keeps ker G of clean data).
+    Returns FitResult(kernels, by_type), which unpacks as (LearnedKernels, {k: ReceivingResult}).
     """
+    if snap.deriv is None and force is not None:
+        raise ValueError("a known force needs the observed derivatives: pass deriv (zeros for a static state)")
     rhs = snap.right_hand_side(force) if snap.deriv is not None else None
     coef_E, coef_A, results = {}, {}, {}
     for k in range(snap.K):
-        ops = assemble(snap, k, spaces_E, spaces_A)
+        W0 = None if observable is None else observable[k]
+        W0 = getattr(W0, "W", W0)
+        ops, W, lam, vecs = solve_spectrum(snap, k, spaces_E, spaces_A, ker_tol, W0)
         Ck = snap.types == k
         b = None if rhs is None else rhs[:, Ck, :].reshape(-1, snap.d)
         rhs_rms = 0.0 if b is None else float(np.sqrt(ops.scale * np.sum(b ** 2)))
         mode = regime if regime != "auto" else ("zero-rhs" if rhs_rms <= rhs_tol else "least-squares")
-        W = range_of_G(ops.G, ker_tol)
         if mode == "zero-rhs":
-            lam, U = eigh(W.T @ ops.H @ W)
-            vecs = W @ U
-            res = ReceivingResult(k, mode, rhs_rms, ops, vecs[:, 0], lam, vecs)
+            res = ReceivingResult(k, mode, rhs_rms, ops, vecs[:, 0], lam, vecs, W=W)
         elif mode == "least-squares":
             if b is None:
                 raise ValueError("least squares needs the observed derivatives")
             A = np.concatenate([P @ W for P in ops.Psi], axis=0)
             y = np.concatenate([b[:, c] for c in range(snap.d)])
             z, *_ = np.linalg.lstsq(A, y, rcond=None)
-            a = W @ z
             residual = float(ops.scale * np.sum((A @ z - y) ** 2))
-            res = ReceivingResult(k, mode, rhs_rms, ops, a, residual=residual)
+            res = ReceivingResult(k, mode, rhs_rms, ops, W @ z, residual=residual, W=W)
         else:
             raise ValueError(f"unknown regime {regime!r}")
         for (kind, kp), c in ops.split(res.coef).items():
             (coef_E if kind == "E" else coef_A)[(k, kp)] = c
         results[k] = res
     learned = LearnedKernels(dict(spaces_E), coef_E, dict(spaces_A or {}), coef_A)
-    return learned, results
+    return FitResult(learned, results)

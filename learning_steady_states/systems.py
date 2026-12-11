@@ -84,9 +84,8 @@ class InteractionSystem:
         return np.concatenate([v.ravel(), self.velocity_field(x, v).ravel()])
 
     def with_kernels(self, phi_E, phi_A=None):
-        """Same system (types, order, force) with other interaction kernels."""
-        return InteractionSystem(self.types, phi_E, self.order, phi_A if phi_A is not None else self.phi_A,
-                                 self.force, self.d)
+        """Same system (types, order, force) with the given interaction kernels only."""
+        return InteractionSystem(self.types, phi_E, self.order, phi_A, self.force, self.d)
 
 
 # ---------------------------------------------------------------------- stopping criteria
@@ -135,8 +134,11 @@ class SteadyState:
 
     x, v      : final positions (and velocities), shape (N, d).
     deriv     : dx/dt (order 1) or dv/dt (order 2) at the final state, the observed left-hand side.
-    T         : stopping time of the whole system.
-    T_types   : first time the rms of each type falls below Tol, used by Algorithm 1.
+    T         : stopping time of the whole system (t_max if the criterion was not met).
+    T_types   : first time the criterion holds for the agents of each type, used by Algorithm 1;
+                0 for a type that satisfies it from the start, NaN for one that never does.
+    status    : "event" (criterion met), "initial" (met at t = 0), "t_max" (not met before t_max),
+                "failed" (the integrator stopped) or "fixed-time" (criterion=None).
     """
 
     x: np.ndarray
@@ -144,53 +146,62 @@ class SteadyState:
     deriv: np.ndarray
     T: float
     T_types: np.ndarray
-    converged: bool
+    status: str
+
+    @property
+    def converged(self):
+        """True when the stopping criterion was met (at t = 0 or later)."""
+        return self.status in ("event", "initial")
 
 
 def simulate(system, x0, v0=None, tol=1e-9, criterion="auto", t_max=1e4,
              rtol=1e-9, atol=1e-12, method="LSODA"):
-    """Integrate from (x0, v0) until the type-weighted rms of the monitored quantity is <= tol.
+    """Integrate from (x0, v0) until the criterion is <= tol.
 
     criterion: "speed" (c1) or "flock" (c1-flock) for first order, "accel" (c2) or "mill" (milling,
     stops when 1 - I_mill(v, dv/dt) <= tol) for second order, "auto" for speed or accel, None to
-    integrate up to t_max without stopping. A state that already satisfies the criterion is returned
-    with T = 0.
+    integrate up to t_max and sample there. See SteadyState for how the outcome is reported.
     """
     if criterion == "auto":
         criterion = "speed" if system.order == 1 else "accel"
     y0 = np.asarray(x0, float).ravel()
     if system.order == 2:
         y0 = np.concatenate([y0, np.asarray(v0, float).ravel()])
-
     n = system.N * system.d
-    if criterion is not None and _criterion(system, y0, criterion) <= tol:
-        x = y0[:n].reshape(system.N, system.d)
-        v = y0[n:].reshape(system.N, system.d) if system.order == 2 else None
-        return SteadyState(x, v, system.velocity_field(x, v), 0.0, np.zeros(system.K), True)
 
-    events = []
-    if criterion is not None:
-        def total(t, y):
-            return _criterion(system, y, criterion) - tol
-        total.terminal, total.direction = True, -1
-        events.append(total)
-        for k in range(system.K):
-            def by_type(t, y, k=k):
-                return _criterion(system, y, criterion, k) - tol
-            by_type.terminal, by_type.direction = False, -1
-            events.append(by_type)
+    def state(y):
+        x = y[:n].reshape(system.N, system.d)
+        v = y[n:].reshape(system.N, system.d) if system.order == 2 else None
+        return x, v, system.velocity_field(x, v)
 
-    sol = solve_ivp(system.rhs, (0.0, t_max), y0, method=method, rtol=rtol, atol=atol,
-                    events=events or None)
-    y = sol.y[:, -1]
-    T = sol.t[-1]
-    converged = criterion is not None and len(sol.t_events[0]) > 0
-    T_types = np.full(system.K, T)
-    if criterion is not None:
-        for k in range(system.K):
-            if len(sol.t_events[k + 1]):
-                T_types[k] = sol.t_events[k + 1][0]
-    x = y[:n].reshape(system.N, system.d)
-    v = y[n:].reshape(system.N, system.d) if system.order == 2 else None
-    deriv = system.velocity_field(x, v)
-    return SteadyState(x, v, deriv, T, T_types, converged)
+    if criterion is None:
+        sol = solve_ivp(system.rhs, (0.0, t_max), y0, method=method, rtol=rtol, atol=atol)
+        status = "fixed-time" if sol.status == 0 else "failed"
+        return SteadyState(*state(sol.y[:, -1]), sol.t[-1], np.full(system.K, np.nan), status)
+
+    met_at_start = np.array([_criterion(system, y0, criterion, k) <= tol for k in range(system.K)])
+    if _criterion(system, y0, criterion) <= tol:
+        T_types = np.where(met_at_start, 0.0, np.nan)
+        return SteadyState(*state(y0), 0.0, T_types, "initial")
+
+    def total(t, y):
+        return _criterion(system, y, criterion) - tol
+    total.terminal, total.direction = True, -1
+    events = [total]
+    for k in range(system.K):
+        def by_type(t, y, k=k):
+            return _criterion(system, y, criterion, k) - tol
+        by_type.terminal, by_type.direction = False, -1
+        events.append(by_type)
+
+    sol = solve_ivp(system.rhs, (0.0, t_max), y0, method=method, rtol=rtol, atol=atol, events=events)
+    status = {1: "event", 0: "t_max"}.get(sol.status, "failed")
+    T_types = np.full(system.K, np.nan)
+    for k in range(system.K):
+        if met_at_start[k]:
+            T_types[k] = 0.0
+        elif len(sol.t_events[k + 1]):
+            T_types[k] = sol.t_events[k + 1][0]
+        elif status == "event" and _criterion(system, sol.y[:, -1], criterion, k) <= tol * (1 + 1e-6):
+            T_types[k] = sol.t[-1]                 # met at the same step as the whole system
+    return SteadyState(*state(sol.y[:, -1]), sol.t[-1], T_types, status)

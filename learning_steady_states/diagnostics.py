@@ -2,11 +2,9 @@
 from __future__ import annotations
 
 import numpy as np
-from scipy.linalg import eigh
-
 from .basis import build_spaces
 from .learn import ReceivingResult
-from .operators import assemble, range_of_G
+from .operators import solve_spectrum
 
 
 def spectrum(res: ReceivingResult, floor=1e-14):
@@ -72,7 +70,8 @@ def select_space(snap, k=0, kinds=("bspline",), P_tols=P_TOLS, degrees=(1, 2, 3)
     space, not that the true kernel lies in it.
 
     Returns (spec of the selected candidate or None, list of dictionaries, one per candidate).
-    Candidates that cannot be built, such as an unclamped spline on too few breakpoints, are skipped.
+    P_tol = 1 gives a single cell, i.e. the polynomials of degree p on [r_min, r_max]. Candidates that
+    cannot be built, such as an unclamped spline on too few breakpoints, are skipped.
     """
     table, best = [], None
     for kind in kinds:
@@ -85,9 +84,8 @@ def select_space(snap, k=0, kinds=("bspline",), P_tols=P_TOLS, degrees=(1, 2, 3)
                     spaces = build_spaces(snap, spec)
                 except ValueError:
                     continue
-                ops = assemble(snap, k, {key: sp for key, sp in spaces.items() if key[0] == k})
-                W = range_of_G(ops.G, ker_tol)
-                lam = eigh(W.T @ ops.H @ W, eigvals_only=True)
+                _, _, lam, _ = solve_spectrum(snap, k, {key: sp for key, sp in spaces.items() if key[0] == k},
+                                              ker_tol=ker_tol, vectors=False)
                 if len(lam) < 2:
                     continue
                 l1, l2, lmax = lam[0], lam[1], lam[-1]
