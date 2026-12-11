@@ -1,11 +1,9 @@
 <h1 align="center">Learning Interaction Kernels from Collective Steady States</h1>
 
-<p align="center"><i>What can a collective pattern tell us about the interactions that produced it?</i></p>
+<p align="center"><i>Can we learn dynamics without observing dynamics?</i></p>
 
 <p align="center">
   <a href="https://arxiv.org/abs/2609.12004">Paper</a> ·
-  <a href="examples">Examples</a> ·
-  <a href="docs/method.md">Method</a> ·
   <a href="#citation">Cite</a>
 </p>
 
@@ -15,7 +13,7 @@
   <sub>Experimental images cropped from <a href="https://doi.org/10.3390/cryst6100126">Liu &amp; Cai (2016), Fig. 1b</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) and <a href="https://doi.org/10.1371/journal.pcbi.1002915.g001">Tunstrøm et al. (2013), Fig. 1A</a> (<a href="https://doi.org/10.1371/journal.pcbi.1002915">CC BY</a>).</sub>
 </p>
 
-This package learns the interaction kernels of agent-based models from snapshots of their steady states: static patterns, rigid flocks and milling.
+This package learns the interaction kernels of agent-based models from snapshots of their steady states: static patterns, flocking and milling.
 
 ## Install
 
@@ -51,12 +49,7 @@ The affine space pins down $\phi$ up to sign and scale. Cubic splines leave 19 d
 
 [ring](examples/ring.py) · [crystal](examples/crystal.py) · [predator–prey flock](examples/predator_prey_flock.py) · [second order](examples/second_order.py) · [anticipation](examples/anticipation.py)
 
-Each runs in a minute or less with `python examples/<name>.py`. The [method notes](docs/method.md) map the modules to the paper.
-
 ## Citation
-
-<details>
-<summary>BibTeX</summary>
 
 ```bibtex
 @article{hao2026learning,
@@ -66,6 +59,5 @@ Each runs in a minute or less with `python examples/<name>.py`. The [method note
   year    = {2026}
 }
 ```
-</details>
 
 MIT License.
