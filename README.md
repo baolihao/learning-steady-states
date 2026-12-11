@@ -3,6 +3,12 @@
 <p align="center"><i>Can we learn dynamics without observing dynamics?</i></p>
 
 <p align="center">
+  <a href="https://baolihao.org/">Baoli Hao</a> ·
+  <a href="https://mauromaggioni.duckdns.org/">Mauro Maggioni</a> ·
+  <a href="https://mingjzhong.github.io/">Ming Zhong</a>
+</p>
+
+<p align="center">
   <a href="https://arxiv.org/abs/2609.12004">Paper</a> ·
   <a href="#citation">Cite</a>
 </p>
