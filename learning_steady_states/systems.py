@@ -1,0 +1,196 @@
+"""Interacting particle systems (Section 2) and their simulation to a collective steady state.
+
+First-order system, eq. (1):
+    dx_i/dt = f^E(x_i) + sum_{j != i} phi^E_{k_i,k_j}(|x_j - x_i|) (x_j - x_i) / N_{k_j}
+Second-order system, eq. (2):
+    dx_i/dt = v_i
+    dv_i/dt = f^EA(x_i, v_i) + sum_{j != i} [phi^E_{k_i,k_j}(r_ij) (x_j - x_i)
+                                            + phi^A_{k_i,k_j}(r_ij) (v_j - v_i)] / N_{k_j}
+
+Agent types are integers 0, ..., K-1. A kernel dictionary maps (k, k') to the function that
+describes how an agent of type k' acts on an agent of type k.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable, Dict, Optional, Tuple
+
+import numpy as np
+from scipy.integrate import solve_ivp
+
+Kernel = Callable[[np.ndarray], np.ndarray]
+KernelDict = Dict[Tuple[int, int], Kernel]
+
+
+@dataclass
+class InteractionSystem:
+    """A first-order (order=1) or second-order (order=2) system with K agent types.
+
+    types : (N,) integer array with types[i] = k_i.
+    phi_E : {(k, k'): phi^E_{k,k'}}.
+    phi_A : {(k, k'): phi^A_{k,k'}}, second order only (optional).
+    force : non-collective force, f^E(x) for order 1 and f^EA(x, v) for order 2, returning (N, d).
+    """
+
+    types: np.ndarray
+    phi_E: KernelDict
+    order: int = 1
+    phi_A: Optional[KernelDict] = None
+    force: Optional[Callable] = None
+    d: int = 2
+    _masks: dict = field(default_factory=dict, init=False, repr=False)
+
+    def __post_init__(self):
+        self.types = np.asarray(self.types, dtype=int)
+        self.N = len(self.types)
+        self.K = int(self.types.max()) + 1
+        self.Nk = np.bincount(self.types, minlength=self.K)
+        off = ~np.eye(self.N, dtype=bool)
+        for k in range(self.K):
+            for kp in range(self.K):
+                self._masks[(k, kp)] = (self.types[:, None] == k) & (self.types[None, :] == kp) & off
+
+    # ------------------------------------------------------------------ right-hand side
+    def _weights(self, r, kernels):
+        W = np.zeros_like(r)
+        for key, phi in kernels.items():
+            m = self._masks[key]
+            W[m] = phi(r[m]) / self.Nk[key[1]]
+        return W
+
+    def interaction(self, x, v=None):
+        """Collective term of (1) or (2) at one configuration, shape (N, d)."""
+        dx = x[None, :, :] - x[:, None, :]                 # dx[i, j] = x_j - x_i
+        r = np.linalg.norm(dx, axis=-1)
+        W = self._weights(r, self.phi_E)
+        out = W @ x - W.sum(1)[:, None] * x
+        if self.order == 2 and self.phi_A:
+            WA = self._weights(r, self.phi_A)
+            out = out + WA @ v - WA.sum(1)[:, None] * v
+        return out
+
+    def velocity_field(self, x, v=None):
+        """dx/dt (order 1) or dv/dt (order 2) at one configuration, shape (N, d)."""
+        out = self.interaction(x, v)
+        if self.force is not None:
+            out = out + (self.force(x) if self.order == 1 else self.force(x, v))
+        return out
+
+    def rhs(self, t, y):
+        n = self.N * self.d
+        if self.order == 1:
+            return self.velocity_field(y.reshape(self.N, self.d)).ravel()
+        x, v = y[:n].reshape(self.N, self.d), y[n:].reshape(self.N, self.d)
+        return np.concatenate([v.ravel(), self.velocity_field(x, v).ravel()])
+
+    def with_kernels(self, phi_E, phi_A=None):
+        """Same system (types, order, force) with other interaction kernels."""
+        return InteractionSystem(self.types, phi_E, self.order, phi_A if phi_A is not None else self.phi_A,
+                                 self.force, self.d)
+
+
+# ---------------------------------------------------------------------- stopping criteria
+def _milling_score(p, q):
+    """I_mill of eq. (Imill) evaluated on the pair (p, q)."""
+    y = p - p.mean(0)
+    den = np.sum(np.linalg.norm(y, axis=1) * np.linalg.norm(q, axis=1))
+    return np.sum(np.abs(y[:, 0] * q[:, 1] - y[:, 1] * q[:, 0])) / den if den > 0 else 0.0
+
+
+def _monitored(system, y, criterion):
+    """Per-agent quantity whose type-weighted rms defines the stopping criterion."""
+    n = system.N * system.d
+    if system.order == 1:
+        xd = system.velocity_field(y.reshape(system.N, system.d))
+        if criterion == "speed":                          # eq. (c1)
+            return xd
+        if criterion == "flock":                          # eq. (c1-flock)
+            return xd - xd.mean(0)
+    else:
+        x, v = y[:n].reshape(system.N, system.d), y[n:].reshape(system.N, system.d)
+        if criterion == "accel":                          # eq. (c2)
+            return system.velocity_field(x, v)
+    raise ValueError(f"criterion {criterion!r} is not defined for order {system.order}")
+
+
+def _criterion(system, y, criterion, k=None):
+    """Value compared with Tol. For "mill" it is 1 - I_mill evaluated on (v, dv/dt), as in the code
+    behind the paper: it vanishes when every acceleration is perpendicular to the velocity measured
+    from the mean velocity, which holds for a rigid rotation. Otherwise it is the (type-weighted) rms
+    of the monitored quantity, over all agents (k=None) or over the agents of type k."""
+    m = slice(None) if k is None else system.types == k
+    if criterion == "mill":
+        n = system.N * system.d
+        x, v = y[:n].reshape(system.N, system.d), y[n:].reshape(system.N, system.d)
+        return 1.0 - _milling_score(v[m], system.velocity_field(x, v)[m])
+    q = _monitored(system, y, criterion)
+    if k is None:
+        return np.sqrt(np.sum(np.sum(q ** 2, 1) / system.Nk[system.types]))
+    return np.sqrt(np.mean(np.sum(q[m] ** 2, 1)))
+
+
+@dataclass
+class SteadyState:
+    """End point of one simulation.
+
+    x, v      : final positions (and velocities), shape (N, d).
+    deriv     : dx/dt (order 1) or dv/dt (order 2) at the final state, the observed left-hand side.
+    T         : stopping time of the whole system.
+    T_types   : first time the rms of each type falls below Tol, used by Algorithm 1.
+    """
+
+    x: np.ndarray
+    v: Optional[np.ndarray]
+    deriv: np.ndarray
+    T: float
+    T_types: np.ndarray
+    converged: bool
+
+
+def simulate(system, x0, v0=None, tol=1e-9, criterion="auto", t_max=1e4,
+             rtol=1e-9, atol=1e-12, method="LSODA"):
+    """Integrate from (x0, v0) until the type-weighted rms of the monitored quantity is <= tol.
+
+    criterion: "speed" (c1) or "flock" (c1-flock) for first order, "accel" (c2) or "mill" (milling,
+    stops when 1 - I_mill(v, dv/dt) <= tol) for second order, "auto" for speed or accel, None to
+    integrate up to t_max without stopping. A state that already satisfies the criterion is returned
+    with T = 0.
+    """
+    if criterion == "auto":
+        criterion = "speed" if system.order == 1 else "accel"
+    y0 = np.asarray(x0, float).ravel()
+    if system.order == 2:
+        y0 = np.concatenate([y0, np.asarray(v0, float).ravel()])
+
+    n = system.N * system.d
+    if criterion is not None and _criterion(system, y0, criterion) <= tol:
+        x = y0[:n].reshape(system.N, system.d)
+        v = y0[n:].reshape(system.N, system.d) if system.order == 2 else None
+        return SteadyState(x, v, system.velocity_field(x, v), 0.0, np.zeros(system.K), True)
+
+    events = []
+    if criterion is not None:
+        def total(t, y):
+            return _criterion(system, y, criterion) - tol
+        total.terminal, total.direction = True, -1
+        events.append(total)
+        for k in range(system.K):
+            def by_type(t, y, k=k):
+                return _criterion(system, y, criterion, k) - tol
+            by_type.terminal, by_type.direction = False, -1
+            events.append(by_type)
+
+    sol = solve_ivp(system.rhs, (0.0, t_max), y0, method=method, rtol=rtol, atol=atol,
+                    events=events or None)
+    y = sol.y[:, -1]
+    T = sol.t[-1]
+    converged = criterion is not None and len(sol.t_events[0]) > 0
+    T_types = np.full(system.K, T)
+    if criterion is not None:
+        for k in range(system.K):
+            if len(sol.t_events[k + 1]):
+                T_types[k] = sol.t_events[k + 1][0]
+    x = y[:n].reshape(system.N, system.d)
+    v = y[n:].reshape(system.N, system.d) if system.order == 2 else None
+    deriv = system.velocity_field(x, v)
+    return SteadyState(x, v, deriv, T, T_types, converged)

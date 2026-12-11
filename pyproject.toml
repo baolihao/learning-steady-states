@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "learning-steady-states"
+version = "0.1.0"
+description = "Learning interaction kernels from collective steady states"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Baoli Hao"}, {name = "Mauro Maggioni"}, {name = "Ming Zhong"}]
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.22", "scipy>=1.10"]
+
+[project.optional-dependencies]
+examples = ["matplotlib"]
+test = ["pytest"]
+
+[tool.setuptools]
+packages = ["learning_steady_states"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
