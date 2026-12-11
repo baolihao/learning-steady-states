@@ -23,27 +23,27 @@ pip install git+https://github.com/baolihao/learning-steady-states
 
 ## Quick start
 
-Forty agents with $\phi(r)=r-1$ settle on a ring. We observe 20 rings and fit $\phi$ in two spaces.
+Forty agents with $\phi(r)=r-1$ settle on a ring. From 20 observed rings we recover $\phi$, including its sign and scale.
 
 ```python
 import learning_steady_states as ss
-from learning_steady_states import models
+from learning_steady_states import metrics, models
 
-system, x0 = models.ring(N=40)                              # phi(r) = r - 1
-snap = ss.generate(system, x0, M=20, rng=0).snapshots       # 20 observed rings
+system, x0 = models.ring(N=40)                    # phi(r) = r - 1
+ens = ss.generate(system, x0, M=20, rng=0)        # 20 observed rings
+snap = ens.snapshots
 
-for spec in (dict(kind="bspline", P_tol=1.0, degree=1),     # affine
-             dict(kind="bspline", P_tol=0.02, degree=3)):   # cubic splines
-    fit = ss.learn(snap, ss.build_spaces(snap, spec))
-    print(fit.summary())
+learned, _ = ss.learn(snap, ss.build_spaces(snap, dict(kind="bspline", P_tol=1.0, degree=1)))
+ss.choose_signs(snap, learned)
+learned, _ = ss.recover_scale(system, learned, ens.x0[:5], ens.T_types[:5], correct_tol=True)
+
+err = metrics.kernel_errors(snap, learned, system.phi_E, kind="relative")[(0, 0)]
+print(f"relative error of the learned kernel: {err:.1e}")
 ```
 
 ```
-type 0  zero-rhs       dim    2  observable    2  lambda_1  -4.9e-16  lambda_2   4.9e-01  null 1
-type 0  zero-rhs       dim  156  observable   36  lambda_1  -3.6e-16  lambda_2  -6.6e-17  null 19
+relative error of the learned kernel: 1.1e-06
 ```
-
-The affine space pins down $\phi$ up to sign and scale. Cubic splines leave 19 directions that fit the same rings equally well. [`examples/ring.py`](examples/ring.py) continues to the sign and the scale.
 
 ## Examples
 
