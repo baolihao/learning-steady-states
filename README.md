@@ -48,7 +48,7 @@ relative error of the learned kernel: 1.1e-06
 
 ## Examples
 
-[ring](examples/ring.py) · [crystal](examples/crystal.py) · [soccer ball](examples/soccer_ball.py) · [static predator–prey](examples/predator_prey_static.py) · [predator–prey flock](examples/predator_prey_flock.py) · [fish flocking](examples/second_order.py) · [anticipation](examples/anticipation.py) · [milling](examples/milling.py)
+[ring](examples/ring.py) · [crystal](examples/crystal.py) · [soccer ball](examples/soccer_ball.py) · [static predator–prey](examples/predator_prey_static.py) · [predator–prey flock](examples/predator_prey_flock.py) · [fish flocking](examples/fish_flocking.py) · [anticipation](examples/anticipation.py) · [milling](examples/milling.py)
 
 The appendix experiments (dependence on N, M, noise and the stopping tolerance, Algorithm 1 curves) are in [`experiments/`](experiments). They use the settings of the paper and take long at full size.
 

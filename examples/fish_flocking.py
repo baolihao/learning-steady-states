@@ -32,7 +32,7 @@ def main():
     print(f"theta = {mt.kernel_errors(snap, learned, system.phi_E)[(0, 0)]:.1e}")
     scaled, _ = ss.recover_scale(system, learned, ens.x0[:5], ens.T_types[:5], v0s=ens.v0[:5], **sim)
     print(f"c_hat = {scaled.scale[0]:.4f}")
-    pl.plot_kernels(snap, learned, system.phi_E, "second_order_kernel.png")
+    pl.plot_kernels(snap, learned, system.phi_E, "fish_flocking_kernel.png")
 
     # the rescaled learned interaction from new initial conditions
     rng = np.random.default_rng(5)
@@ -43,9 +43,9 @@ def main():
     for a, b in zip(true_runs, learned_runs):
         print(f"new initial condition: I_flock true = {mt.flocking_score(a.v):.4f}, "
               f"learned = {mt.flocking_score(b.v):.4f}")
-    pl.plot_steady_states(true_runs, learned_runs, order=2, path="second_order_states.png")
-    pl.plot_trajectories(true_runs, learned_runs, order=2, path="second_order_trajectories.png")
-    print("figures: second_order_kernel.png, _states.png, _trajectories.png")
+    pl.plot_steady_states(true_runs, learned_runs, order=2, path="fish_flocking_states.png")
+    pl.plot_trajectories(true_runs, learned_runs, order=2, path="fish_flocking_trajectories.png")
+    print("figures: fish_flocking_kernel.png, _states.png, _trajectories.png")
 
 
 if __name__ == "__main__":
