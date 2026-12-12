@@ -14,7 +14,7 @@ from learning_steady_states import plotting as pl
 
 
 def main():
-    N, M = 40, 30
+    N, M = 40, 250                                  # Table 1 of the paper
     system, sample_x0 = models.crystal(N)
     ens = ss.generate(system, sample_x0, M=M, rng=0, tol=1e-9, t_max=1e4)
     snap = ens.snapshots
@@ -38,8 +38,10 @@ def main():
                   f"{bound:>8.1e} {sin_star:>8.1e} {theta:>8.1e}")
 
     spec, table = dg.select_space(snap)
-    print(f"space chosen from the spectrum: {spec}, ratio {max(r['ratio'] for r in table if r['admissible']):.1e}")
-    spaces = ss.build_spaces(snap, spec)
+    print(f"space chosen from the spectrum (Appendix C): {spec}, "
+          f"ratio {max(r['ratio'] for r in table if r['admissible']):.1e}")
+    spaces = ss.build_spaces(snap, dict(kind="bspline", P_tol=0.01, degree=3))   # crystal section: cubic, P_tol = 0.01
+    print("space of the paper: cubic B-splines, P_tol = 0.01")
     learned, _ = ss.learn(snap, spaces)
     ss.choose_signs(snap, learned, rng=0)
     print(f"  theta = {mt.kernel_errors(snap, learned, system.phi_E)[(0, 0)]:.1e}")

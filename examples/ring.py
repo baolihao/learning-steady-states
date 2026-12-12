@@ -15,7 +15,7 @@ from learning_steady_states import plotting as pl
 
 
 def main():
-    N, M = 40, 20
+    N, M = 40, 250                                  # Table 1 of the paper
     system, sample_x0 = models.ring(N)
     ens = ss.generate(system, sample_x0, M=M, rng=0, tol=1e-9, t_max=1e4)
     snap = ens.snapshots

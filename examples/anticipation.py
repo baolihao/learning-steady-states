@@ -21,7 +21,7 @@ def normalized_gap(f, g):
 
 
 def main():
-    N, M, tau = 40, 12, 40.0
+    N, M, tau = 40, 250, 40.0                       # Table 1 of the paper
     system, sample_x0 = models.anticipation(N, tau)
     sample_v0 = lambda rng: rng.uniform(0.0, 1.0, (N, 2))
     ens = ss.generate(system, sample_x0, M=M, rng=0, sample_v0=sample_v0, tol=1e-9, t_max=1e5)

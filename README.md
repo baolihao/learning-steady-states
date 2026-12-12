@@ -48,7 +48,7 @@ relative error of the learned kernel: 1.1e-06
 
 ## Examples
 
-[ring](examples/ring.py) · [crystal](examples/crystal.py) · [predator–prey flock](examples/predator_prey_flock.py) · [second order](examples/second_order.py) · [anticipation](examples/anticipation.py)
+[ring](examples/ring.py) · [crystal](examples/crystal.py) · [soccer ball](examples/soccer_ball.py) · [static predator–prey](examples/predator_prey_static.py) · [predator–prey flock](examples/predator_prey_flock.py) · [fish flocking](examples/second_order.py) · [anticipation](examples/anticipation.py) · [milling](examples/milling.py)
 
 ## Citation
 

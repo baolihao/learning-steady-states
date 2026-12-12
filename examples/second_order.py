@@ -19,7 +19,7 @@ from learning_steady_states import plotting as pl
 
 
 def main():
-    N, M, tol, t_max = 40, 20, 1e-9, 1e5
+    N, M, tol, t_max = 40, 250, 1e-9, 1e5          # Table 1 of the paper, Tol = 1e-9
     system, sample_x0 = models.fish(N)                              # C_r = 0.6, alpha = 1, beta = 0.5
     sample_v0 = lambda rng: rng.uniform(0.0, 1.0, (N, 2))
     ens = ss.generate(system, sample_x0, M=M, rng=0, sample_v0=sample_v0, tol=tol, t_max=t_max)

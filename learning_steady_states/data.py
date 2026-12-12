@@ -126,17 +126,21 @@ class Ensemble:
 
 
 def generate(system: InteractionSystem, sample_x0, M, rng=None, sample_v0=None, keep_unconverged=False,
-             **sim_kwargs):
-    """Simulate M independent initial conditions to a steady state (keyword arguments go to simulate).
+             max_draws=None, **sim_kwargs):
+    """Simulate independent initial conditions to a steady state (keyword arguments go to simulate).
 
     sample_x0(rng) -> (N, d) and sample_v0(rng) -> (N, d) draw the initial positions and velocities.
     Runs that end at t_max or fail without meeting the criterion are left out, with a warning, unless
     keep_unconverged=True. Runs with criterion=None (sampling at a fixed time) are always kept.
+    max_draws: draw initial conditions until M runs are kept or max_draws have been drawn (default M,
+    i.e. M draws), for systems where only part of the runs settle before t_max.
     """
     rng = np.random.default_rng(rng)
     x0s, v0s, states = [], [], []
     discarded = 0
-    for _ in range(M):
+    for _ in range(max(M, max_draws or M)):
+        if len(states) == M:
+            break
         x0 = sample_x0(rng)
         v0 = sample_v0(rng) if system.order == 2 else None
         s = simulate(system, x0, v0, **sim_kwargs)
@@ -147,7 +151,8 @@ def generate(system: InteractionSystem, sample_x0, M, rng=None, sample_v0=None, 
         x0s.append(x0)
         v0s.append(v0)
     if discarded:
-        warnings.warn(f"{discarded} of {M} runs did not reach the stopping criterion and were left out")
+        warnings.warn(f"{discarded} of {discarded + len(states)} runs did not reach the stopping criterion "
+                      f"and were left out")
     if not states:
         raise RuntimeError("no run reached the stopping criterion: raise t_max or tol")
     snaps = Snapshots(np.stack([s.x for s in states]), system.types, system.order,

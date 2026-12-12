@@ -13,7 +13,7 @@ from learning_steady_states import plotting as pl
 
 
 def main():
-    M = 30
+    M = 250                                         # Table 1 of the paper
     system, sample_x0 = models.predator_prey("flock")
     kernels = system.phi_E
 
@@ -21,7 +21,7 @@ def main():
     snap = ens.snapshots
     print(f"|v_*| = {np.mean([np.linalg.norm(s.deriv.mean(0)) for s in ens.states]):.3f}")
 
-    spaces = ss.build_spaces(snap, dict(kind="bspline", P_tol=0.008, degree=3))
+    spaces = ss.build_spaces(snap, dict(kind="bspline", P_tol=0.008, degree=2))
     learned, res = ss.learn(snap, spaces)
     for k, r in res.items():
         print(f"receiving type {k}: {r.regime}, dim H = {r.ops.n}, residual = {r.residual:.1e}")
