@@ -9,14 +9,15 @@ import numpy as np
 import learning_steady_states as ss
 from learning_steady_states import diagnostics as dg
 from learning_steady_states import metrics as mt
-from learning_steady_states import models
+from learning_steady_states import cases
 from learning_steady_states import plotting as pl
 
 
 def main():
-    N, M = 40, 250                                  # Table 1 of the paper
-    system, sample_x0 = models.crystal(N)
-    ens = ss.generate(system, sample_x0, M=M, rng=0, tol=1e-9, t_max=1e4)
+    case = cases.get("crystal")                     # settings of the paper
+    M = cases.M_DEFAULT
+    system, sample_x0, _ = case.system()
+    ens = case.generate(M, rng=0)
     snap = ens.snapshots
     true = {0: system.phi_E[(0, 0)]}
     print(f"counting bound on rank H: {dg.counting_bound(snap, 0)}")
@@ -40,7 +41,7 @@ def main():
     spec, table = dg.select_space(snap)
     print(f"space chosen from the spectrum (Appendix C): {spec}, "
           f"ratio {max(r['ratio'] for r in table if r['admissible']):.1e}")
-    spaces = ss.build_spaces(snap, dict(kind="bspline", P_tol=0.01, degree=3))   # crystal section: cubic, P_tol = 0.01
+    spaces = ss.build_spaces(snap, case.space)      # Section 4.1.2: cubic B-splines, P_tol = 0.01
     print("space of the paper: cubic B-splines, P_tol = 0.01")
     learned, _ = ss.learn(snap, spaces)
     ss.choose_signs(snap, learned, rng=0)

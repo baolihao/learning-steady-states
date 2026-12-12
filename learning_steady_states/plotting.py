@@ -13,6 +13,8 @@ final states as blue (and red) dots with unit velocity arrows, figures saved at 
     plot_trajectories       the same with the paths coloured by time and the final state as an inset
     plot_scale_recovery     T(c), T^m, the true and the estimated c (Algorithm 1)
     plot_noise              theta^eps against the noise level
+    plot_spectral_heatmap   lambda_2 / lambda_1 and theta as heat maps (Appendix C)
+    plot_tolerance          lambda_1, lambda_2 and theta against the stopping tolerance (Appendix C)
 """
 from __future__ import annotations
 
@@ -40,7 +42,8 @@ def paper_style(font_size=22):
     names = {f.name for f in font_manager.fontManager.ttflist}
     font = next((f for f in _FONTS if f in names), "DejaVu Sans")
     return {"font.family": font, "font.size": font_size, "mathtext.fontset": "custom",
-            "mathtext.rm": font, "mathtext.it": f"{font}:italic"}
+            "mathtext.rm": font, "mathtext.it": f"{font}:italic", "mathtext.bf": f"{font}:bold",
+            "mathtext.sf": font, "mathtext.cal": font}
 
 
 def _save(fig, path, dpi=200):
@@ -350,17 +353,119 @@ def plot_scale_recovery(c, T, T_m, c_true=None, c_hat=None, path=None):
     return fig
 
 
-def plot_noise(sigmas, theta, path=None, labels=None):
-    """theta^eps against the noise level gamma; theta may be one array or {key: array} (one curve each)."""
+def plot_noise(sigmas, theta, path=None, names=None):
+    """theta^eps against the noise level gamma.
+
+    theta: one array, or {(k, k'): array} for several kernels, drawn in a 2 x 2 grid as for the
+    predator-prey system (names gives the letters of the types, e.g. {0: "s", 1: "p"})."""
     plt = _pyplot()
-    curves = theta if isinstance(theta, dict) else {None: theta}
-    with plt.rc_context(paper_style(26)):
-        fig, ax = plt.subplots(figsize=(8, 5), constrained_layout=True)
-        ax.set_xlabel(r"$\gamma$")
-        for i, (key, th) in enumerate(curves.items()):
-            sub = "" if key is None else (labels or {}).get(key, "_{%s%s}" % key)
-            ax.plot(sigmas, th, color="blue" if len(curves) == 1 else None, linewidth=4,
-                    label=rf"$\theta{sub}^\epsilon$")
-        ax.legend()
+    if not isinstance(theta, dict) or len(theta) == 1:
+        th = next(iter(theta.values())) if isinstance(theta, dict) else theta
+        with plt.rc_context(paper_style(26)):
+            fig, ax = plt.subplots(figsize=(8, 5), constrained_layout=True)
+            ax.set_xlabel(r"$\gamma$")
+            ax.plot(sigmas, th, color="blue", linewidth=4, label=r"$\theta^\epsilon$")
+            ax.legend()
+            _save(fig, path)
+        return fig
+    letter = (lambda k: str(names[k])) if names else str
+    keys = sorted(theta)
+    ncol = 2
+    nrow = int(np.ceil(len(keys) / ncol))
+    with plt.rc_context(paper_style(16)):
+        fig, axes = plt.subplots(nrow, ncol, figsize=(8, 2.8 * nrow), squeeze=False, constrained_layout=True)
+        for ax, key in zip(axes.ravel(), keys):
+            sub = "_{%s%s}" % (letter(key[0]), letter(key[1]))
+            ax.plot(sigmas, theta[key], color="blue", linewidth=2.5, label=rf"$\theta{sub}^\epsilon$")
+            ax.set_xlabel(r"$\gamma$")
+            ax.set_ylim(0, 1.6)
+            ax.legend()
+        for ax in axes.ravel()[len(keys):]:
+            ax.set_visible(False)
         _save(fig, path)
     return fig
+
+
+def plot_spectral_heatmap(ratio, theta, rows, columns, xlabel, path=None, size=(2.6, 3.92), font_size=6.5,
+                          rotate=90):
+    """Ratio lambda_{k,2}/lambda_{k,1} (top) and theta (bottom) as heat maps (Appendix C).
+
+    ratio, theta: (len(rows), len(columns)) arrays, NaN for cells that were not computed (grey).
+    Brighter is better in both panels. The size is the printed size beside a table, in inches."""
+    plt = _pyplot()
+    from matplotlib.colors import LogNorm
+    from matplotlib.ticker import LogLocator
+    theta = np.where(np.isnan(theta), np.nan, np.maximum(theta, 1e-8))
+    with plt.rc_context({**paper_style(font_size)}):
+        fig, axes = plt.subplots(2, 1, figsize=size, constrained_layout=True)
+        for ax, A, lab, cmap, (vmin, vmax) in [
+                (axes[0], ratio, r"$\lambda_{k,2}/\lambda_{k,1}$", "viridis", (1, 1e14)),
+                (axes[1], theta, r"$\theta$", "viridis_r", (1e-8, 2))]:
+            ax.set_facecolor("0.88")
+            im = ax.pcolormesh(np.ma.masked_invalid(A), cmap=cmap, norm=LogNorm(vmin, vmax), edgecolors="white",
+                               linewidth=0.8)
+            ax.set_xticks(np.arange(len(columns)) + 0.5, columns, rotation=rotate)
+            ax.set_yticks(np.arange(len(rows)) + 0.5, rows)
+            ax.invert_yaxis()
+            ax.tick_params(length=0)
+            ax.set_xlabel(xlabel)
+            for spine in ax.spines.values():
+                spine.set_visible(False)
+            cb = fig.colorbar(im, ax=ax, pad=0.02, aspect=15)
+            cb.set_label(lab)
+            cb.outline.set_visible(False)
+            cb.ax.yaxis.set_major_locator(LogLocator(numticks=5))
+            cb.ax.minorticks_off()
+        _save(fig, path, dpi=400)
+    return fig
+
+
+def plot_tolerance(tols, medians, path_lambda=None, path_theta=None, labels=None):
+    """Dependence on the stopping tolerance (Appendix C): (a) lambda_1 (filled, solid) and lambda_2 (open,
+    dashed) with a short segment proportional to Tol^2, (b) theta (values below 1e-8 drawn at 1e-8).
+
+    medians: {example: {"lam1": [...], "lam2": [...], "theta": [...]}} over tols."""
+    plt = _pyplot()
+    from matplotlib.lines import Line2D
+    style = [("blue", "o"), ("red", "s"), ("black", "^"), ("green", "D")]
+    tols = np.asarray(tols, float)
+    order = np.argsort(tols)
+    names = list(medians)
+    labels = labels or {n: n for n in names}
+    with plt.rc_context(paper_style(26)):
+        fig, ax = plt.subplots(figsize=(19.2, 10.8))
+        handles = []
+        for (c, mk), n in zip(style, names):
+            m = medians[n]
+            ax.plot(tols[order], np.maximum(np.asarray(m["lam1"])[order], 1e-18), "-", marker=mk, markersize=12,
+                    linewidth=4, color=c)
+            ax.plot(tols[order], np.asarray(m["lam2"])[order], "--", marker=mk, markersize=12, markerfacecolor="white",
+                    markeredgewidth=2.5, linewidth=3, color=c)
+            handles.append(Line2D([], [], color=c, marker=mk, markersize=12, linewidth=4, label=labels[n]))
+        ref = medians[names[0]]["lam1"]
+        j = int(np.argmin(np.abs(np.log10(tols) + 7)))            # anchor near Tol = 1e-7
+        seg = tols[(tols >= 1e-8) & (tols <= 1e-6)]
+        ax.plot(seg, ref[j] / 30 * (seg / tols[j]) ** 2, "--", linewidth=4, color="0.5", zorder=1)
+        ax.set_xscale("log"); ax.set_yscale("log")
+        ax.set_xlabel("Tol"); ax.set_ylabel(r"$\lambda_1,\ \lambda_2$")
+        ax.minorticks_off()
+        handles += [Line2D([], [], color="black", marker="o", markersize=12, linewidth=4, label=r"$\lambda_1$"),
+                    Line2D([], [], color="black", linestyle="--", marker="o", markersize=12, markerfacecolor="white",
+                           markeredgewidth=2.5, linewidth=3, label=r"$\lambda_2$"),
+                    Line2D([], [], color="0.5", linestyle="--", linewidth=4, label=r"$\propto \mathrm{Tol}^2$")]
+        ax.legend(handles=handles, loc="lower right", ncol=2)
+        fig.tight_layout()
+        _save(fig, path_lambda)
+
+        fig2, ax = plt.subplots(figsize=(19.2, 10.8))
+        for (c, mk), n in zip(style, names):
+            ax.plot(tols[order], np.maximum(np.asarray(medians[n]["theta"])[order], 1e-8), "-", marker=mk,
+                    markersize=12, linewidth=4, color=c, label=labels[n])
+        ax.set_xscale("log"); ax.set_yscale("log")
+        ax.set_xlabel("Tol"); ax.set_ylabel(r"$\theta$")
+        ax.set_ylim(1e-8 / 3, 3)
+        ax.minorticks_off()
+        ax.legend(loc="lower left", bbox_to_anchor=(0.01, 0.12))
+        fig2.tight_layout()
+        _save(fig2, path_theta)
+    return fig, fig2

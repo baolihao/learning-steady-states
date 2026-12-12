@@ -10,7 +10,7 @@ Typical use:
     choose_signs(ens.snapshots, learned)
     learned, _ = recover_scale(system, learned, ens.x0[:5], ens.T_types[:5], tol=1e-9)
 """
-from . import anticipation, diagnostics, metrics, models
+from . import anticipation, cases, diagnostics, metrics, models
 from .basis import BSplineSpace, PiecewisePolynomialSpace, adaptive_partition, build_spaces, make_space
 from .data import Ensemble, Snapshots, centripetal_acceleration, generate
 from .learn import FitResult, LearnedKernels, ReceivingResult, learn
@@ -23,6 +23,6 @@ __all__ = [
     "adaptive_partition", "BSplineSpace", "PiecewisePolynomialSpace", "make_space", "build_spaces",
     "assemble", "solve_spectrum", "learn", "FitResult", "LearnedKernels", "ReceivingResult", "choose_signs", "recover_scale",
     "stopping_time_curve",
-    "anticipation", "diagnostics", "metrics", "models",
+    "anticipation", "cases", "diagnostics", "metrics", "models",
 ]
 __version__ = "0.1.0"

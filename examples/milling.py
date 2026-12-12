@@ -14,30 +14,23 @@ import numpy as np
 
 import learning_steady_states as ss
 from learning_steady_states import metrics as mt
-from learning_steady_states import models
+from learning_steady_states import cases
 from learning_steady_states import plotting as pl
 
-CASES = [
-    # name, C_r, accelerations, hypothesis space
-    ("ring_milling", 0.5, "centripetal", dict(kind="bspline", P_tol=0.05, degree=1)),
-    ("double_milling", 0.6, "observed", dict(kind="bspline", P_tol=0.01, degree=1)),
-]
 
 
 def main():
-    N, M, tol, t_max = 40, 250, 1e-6, 1e5                      # Table 1 of the paper, Tol = 1e-6 for milling
-    for name, C_r, accel, space in CASES:
-        print(name)
-        system, sample_x0 = models.fish(N, C_r=C_r)
-        sample_v0 = lambda rng: np.zeros((N, 2))
-        ens = ss.generate(system, sample_x0, M=M, rng=0, sample_v0=sample_v0, tol=tol, criterion="mill",
-                          t_max=t_max)
-        snap = ens.snapshots
-        if accel == "centripetal":
-            snap = snap.with_centripetal_accelerations()
+    M = cases.M_DEFAULT
+    for name in ("ring_milling", "double_milling"):
+        case = cases.get(name)                                  # settings of the paper
+        print(f"{name} (Section {case.section})")
+        system, sample_x0, sample_v0 = case.system()
+        sim = case.simulate_kwargs()
+        ens = case.generate(M, rng=0)
+        snap = case.snapshots(ens)                              # centripetal accelerations for the ring mill
         print(f"  I_mill = {np.mean([mt.milling_score(s.x, s.v) for s in ens.states]):.4f}")
 
-        fit = ss.learn(snap, ss.build_spaces(snap, space), force=system.force)
+        fit = case.learn(snap)
         print("  " + fit.summary())
         learned = fit.kernels
         r = snap.block(0, 0).r
@@ -46,10 +39,9 @@ def main():
         pl.plot_kernels(snap, learned, system.phi_E, f"{name}_kernel.png", normalize=False)
         rng = np.random.default_rng(7)
         x0s = [sample_x0(rng) for _ in range(2)]
-        v0 = np.zeros((N, 2))
-        true_runs = [ss.simulate(system, x0, v0, tol=tol, criterion="mill", t_max=t_max, n_save=400) for x0 in x0s]
-        learned_runs = [ss.simulate(learned.as_system(system), x0, v0, tol=tol, criterion="mill", t_max=t_max,
-                                    n_save=400) for x0 in x0s]
+        v0 = sample_v0(rng)                                     # zero initial velocities
+        true_runs = [ss.simulate(system, x0, v0, n_save=400, **sim) for x0 in x0s]
+        learned_runs = [ss.simulate(learned.as_system(system), x0, v0, n_save=400, **sim) for x0 in x0s]
         for a, b in zip(true_runs, learned_runs):
             print(f"  new initial condition: I_mill true = {mt.milling_score(a.x, a.v):.4f}, "
                   f"learned = {mt.milling_score(b.x, b.v):.4f}")

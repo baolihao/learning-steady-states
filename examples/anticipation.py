@@ -10,7 +10,7 @@ simulates the learned anticipation dynamics from new initial conditions, which t
 import numpy as np
 
 import learning_steady_states as ss
-from learning_steady_states import anticipation, diagnostics as dg, metrics as mt, models
+from learning_steady_states import anticipation, cases, diagnostics as dg, metrics as mt
 from learning_steady_states import plotting as pl
 
 
@@ -21,15 +21,14 @@ def normalized_gap(f, g):
 
 
 def main():
-    N, M, tau = 40, 250, 40.0                       # Table 1 of the paper
-    system, sample_x0 = models.anticipation(N, tau)
-    sample_v0 = lambda rng: rng.uniform(0.0, 1.0, (N, 2))
-    ens = ss.generate(system, sample_x0, M=M, rng=0, sample_v0=sample_v0, tol=1e-9, t_max=1e5)
+    case = cases.get("anticipation")                # settings of the paper
+    M, tau = cases.M_DEFAULT, case.extra["tau"]
+    system, sample_x0, sample_v0 = case.system()
+    ens = case.generate(M, rng=0)
     snap = ens.snapshots
     print(f"I_flock = {np.mean([mt.flocking_score(s.v) for s in ens.states]):.8f}")
 
-    spaces = ss.build_spaces(snap, dict(kind="bspline", P_tol=0.02, degree=2))
-    learned, res = ss.learn(snap, spaces)
+    learned, res = case.learn(snap)
     s = dg.spectrum(res[0])
     print(f"{res[0].regime}: dim H = {s['dim']}, lambda_1 = {s['lam1']:.1e}, lambda_2 = {s['lam2']:.1e}")
     ss.choose_signs(snap, learned, rng=0)

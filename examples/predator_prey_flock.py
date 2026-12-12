@@ -8,21 +8,21 @@ import numpy as np
 
 import learning_steady_states as ss
 from learning_steady_states import metrics as mt
-from learning_steady_states import models
+from learning_steady_states import cases
 from learning_steady_states import plotting as pl
 
 
 def main():
-    M = 250                                         # Table 1 of the paper
-    system, sample_x0 = models.predator_prey("flock")
+    case = cases.get("predator_prey_flock")         # settings of the paper
+    M, sim = cases.M_DEFAULT, case.simulate_kwargs()
+    system, sample_x0, _ = case.system()
     kernels = system.phi_E
 
-    ens = ss.generate(system, sample_x0, M=M, rng=0, tol=1e-9, criterion="flock", t_max=1e4)
+    ens = case.generate(M, rng=0)
     snap = ens.snapshots
     print(f"|v_*| = {np.mean([np.linalg.norm(s.deriv.mean(0)) for s in ens.states]):.3f}")
 
-    spaces = ss.build_spaces(snap, dict(kind="bspline", P_tol=0.008, degree=2))
-    learned, res = ss.learn(snap, spaces)
+    learned, res = case.learn(snap)
     for k, r in res.items():
         print(f"receiving type {k}: {r.regime}, dim H = {r.ops.n}, residual = {r.residual:.1e}")
     for key, e in mt.kernel_errors(snap, learned, kernels, kind="relative").items():
@@ -32,8 +32,8 @@ def main():
     # the learned interaction from new initial conditions
     rng = np.random.default_rng(99)
     x0s = [sample_x0(rng) for _ in range(2)]
-    true_runs = [ss.simulate(system, x0, tol=1e-9, criterion="flock", t_max=1e4, n_save=300) for x0 in x0s]
-    learned_runs = [ss.simulate(learned.as_system(system), x0, tol=1e-9, criterion="flock", t_max=1e4, n_save=300)
+    true_runs = [ss.simulate(system, x0, n_save=300, **sim) for x0 in x0s]
+    learned_runs = [ss.simulate(learned.as_system(system), x0, n_save=300, **sim)
                     for x0 in x0s]
     for a, b in zip(true_runs, learned_runs):
         print(f"new initial condition: I_flock true = {mt.flocking_score(a.deriv):.4f}, "

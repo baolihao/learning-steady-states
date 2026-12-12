@@ -14,33 +14,31 @@ import numpy as np
 
 import learning_steady_states as ss
 from learning_steady_states import metrics as mt
-from learning_steady_states import models
+from learning_steady_states import cases
 from learning_steady_states import plotting as pl
 
 
 def main():
-    N, M, tol, t_max = 40, 250, 1e-9, 1e5          # Table 1 of the paper, Tol = 1e-9
-    system, sample_x0 = models.fish(N)                              # C_r = 0.6, alpha = 1, beta = 0.5
-    sample_v0 = lambda rng: rng.uniform(0.0, 1.0, (N, 2))
-    ens = ss.generate(system, sample_x0, M=M, rng=0, sample_v0=sample_v0, tol=tol, t_max=t_max)
+    case = cases.get("fish_flocking")               # settings of the paper
+    M, sim = cases.M_DEFAULT, case.simulate_kwargs()
+    system, sample_x0, sample_v0 = case.system()
+    ens = case.generate(M, rng=0)
     snap = ens.snapshots
     print(f"mean squared speed = {np.mean(np.sum(snap.v ** 2, -1)):.3f} (alpha / beta = 2)")
 
-    spaces = ss.build_spaces(snap, dict(kind="bspline", P_tol=0.01, degree=2))
-    learned, res = ss.learn(snap, spaces, force=system.force)
+    learned, res = case.learn(snap)                 # known force subtracted, zero on the flock
     print(f"{res[0].regime}, rms of the right-hand side = {res[0].rhs_rms:.1e}, dim H = {res[0].ops.n}")
     ss.choose_signs(snap, learned, rng=0)
     print(f"theta = {mt.kernel_errors(snap, learned, system.phi_E)[(0, 0)]:.1e}")
-    scaled, _ = ss.recover_scale(system, learned, ens.x0[:5], ens.T_types[:5], v0s=ens.v0[:5], tol=tol,
-                                 t_max=t_max)
+    scaled, _ = ss.recover_scale(system, learned, ens.x0[:5], ens.T_types[:5], v0s=ens.v0[:5], **sim)
     print(f"c_hat = {scaled.scale[0]:.4f}")
     pl.plot_kernels(snap, learned, system.phi_E, "second_order_kernel.png")
 
     # the rescaled learned interaction from new initial conditions
     rng = np.random.default_rng(5)
     ics = [(sample_x0(rng), sample_v0(rng)) for _ in range(2)]
-    true_runs = [ss.simulate(system, x0, v0, tol=tol, t_max=t_max, n_save=400) for x0, v0 in ics]
-    learned_runs = [ss.simulate(scaled.as_system(system), x0, v0, tol=tol, t_max=t_max, n_save=400)
+    true_runs = [ss.simulate(system, x0, v0, n_save=400, **sim) for x0, v0 in ics]
+    learned_runs = [ss.simulate(scaled.as_system(system), x0, v0, n_save=400, **sim)
                     for x0, v0 in ics]
     for a, b in zip(true_runs, learned_runs):
         print(f"new initial condition: I_flock true = {mt.flocking_score(a.v):.4f}, "
