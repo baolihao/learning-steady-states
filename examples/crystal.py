@@ -10,7 +10,7 @@ import learning_steady_states as ss
 from learning_steady_states import diagnostics as dg
 from learning_steady_states import metrics as mt
 from learning_steady_states import models
-from _plot import plot_kernels
+from learning_steady_states import plotting as pl
 
 
 def main():
@@ -43,7 +43,7 @@ def main():
     learned, _ = ss.learn(snap, spaces)
     ss.choose_signs(snap, learned, rng=0)
     print(f"  theta = {mt.kernel_errors(snap, learned, system.phi_E)[(0, 0)]:.1e}")
-    plot_kernels("crystal_kernel.png", snap, learned, system.phi_E)
+    pl.plot_kernels(snap, learned, system.phi_E, "crystal_kernel.png")
 
     print("noise: hypothesis space and observable subspace (ker G of the clean data) fixed")
     _, clean = ss.learn(snap, spaces)
@@ -52,6 +52,10 @@ def main():
         _, res = ss.learn(noisy, spaces, observable=clean)
         s = dg.spectrum(res[0])
         print(f"  sigma = {sigma:.0e}: lambda_1 = {s['lam1']:.1e}, lambda_2 = {s['lam2']:.1e}")
+
+    sigmas = np.linspace(0.0, 0.01, 11)
+    pl.plot_noise(sigmas, dg.noise_sweep(snap, spaces, system.phi_E, sigmas, rng=1)[(0, 0)], path="crystal_noise.png")
+    print("figures: crystal_kernel.png, crystal_noise.png")
 
 
 if __name__ == "__main__":

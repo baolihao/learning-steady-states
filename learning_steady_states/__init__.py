@@ -15,13 +15,14 @@ from .basis import BSplineSpace, PiecewisePolynomialSpace, adaptive_partition, b
 from .data import Ensemble, Snapshots, centripetal_acceleration, generate
 from .learn import FitResult, LearnedKernels, ReceivingResult, learn
 from .operators import assemble, solve_spectrum
-from .sign_scale import choose_signs, recover_scale
-from .systems import InteractionSystem, simulate
+from .sign_scale import choose_signs, recover_scale, stopping_time_curve
+from .systems import InteractionSystem, SteadyState, Trajectory, simulate
 
 __all__ = [
-    "InteractionSystem", "simulate", "Snapshots", "Ensemble", "generate", "centripetal_acceleration",
+    "InteractionSystem", "SteadyState", "Trajectory", "simulate", "Snapshots", "Ensemble", "generate", "centripetal_acceleration",
     "adaptive_partition", "BSplineSpace", "PiecewisePolynomialSpace", "make_space", "build_spaces",
     "assemble", "solve_spectrum", "learn", "FitResult", "LearnedKernels", "ReceivingResult", "choose_signs", "recover_scale",
+    "stopping_time_curve",
     "anticipation", "diagnostics", "metrics", "models",
 ]
 __version__ = "0.1.0"

@@ -18,7 +18,7 @@ import numpy as np
 import learning_steady_states as ss
 from learning_steady_states import metrics as mt
 from learning_steady_states import models
-from _plot import plot_kernels
+from learning_steady_states import plotting as pl
 
 
 def main():
@@ -34,7 +34,16 @@ def main():
     r = res[0]
     print(f"{r.regime}, rms of the right-hand side = {r.rhs_rms:.1e}, dim H = {r.ops.n}")
     print(f"relative error of phi^E = {mt.kernel_errors(snap, learned, system.phi_E, kind='relative')[(0, 0)]:.1e}")
-    plot_kernels("second_order_kernel.png", snap, learned, system.phi_E, scale_free=False)
+    pl.plot_kernels(snap, learned, system.phi_E, "second_order_kernel.png", normalize=False)
+
+    rng = np.random.default_rng(5)
+    ics = [(sample_x0(rng), sample_v0(rng)) for _ in range(2)]
+    true_runs = [ss.simulate(system, x0, v0, criterion=None, t_max=T, n_save=400) for x0, v0 in ics]
+    learned_runs = [ss.simulate(learned.as_system(system), x0, v0, criterion=None, t_max=T, n_save=400)
+                    for x0, v0 in ics]
+    pl.plot_steady_states(true_runs, learned_runs, order=2, path="second_order_states.png")
+    pl.plot_trajectories(true_runs, learned_runs, order=2, path="second_order_trajectories.png")
+    print("figures: second_order_kernel.png, _states.png, _trajectories.png")
 
 
 if __name__ == "__main__":

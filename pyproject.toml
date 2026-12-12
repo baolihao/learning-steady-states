@@ -13,6 +13,7 @@ requires-python = ">=3.9"
 dependencies = ["numpy>=1.22", "scipy>=1.10"]
 
 [project.optional-dependencies]
+plot = ["matplotlib"]
 examples = ["matplotlib"]
 test = ["pytest"]
 

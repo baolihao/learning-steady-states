@@ -9,7 +9,7 @@ import numpy as np
 import learning_steady_states as ss
 from learning_steady_states import metrics as mt
 from learning_steady_states import models
-from _plot import plot_kernels
+from learning_steady_states import plotting as pl
 
 
 def main():
@@ -27,14 +27,20 @@ def main():
         print(f"receiving type {k}: {r.regime}, dim H = {r.ops.n}, residual = {r.residual:.1e}")
     for key, e in mt.kernel_errors(snap, learned, kernels, kind="relative").items():
         print(f"  phi{key}: relative error {e:.1e}")
-    plot_kernels("predator_prey_flock_kernels.png", snap, learned, kernels, scale_free=False)
+    pl.plot_kernels(snap, learned, kernels, "predator_prey_flock_kernels.png", normalize=False, names={0: "s", 1: "p"})
 
-    # the learned interaction from a new initial condition
-    x0 = sample_x0(np.random.default_rng(99))
-    true_run = ss.simulate(system, x0, tol=1e-9, criterion="flock", t_max=1e4)
-    learned_run = ss.simulate(learned.as_system(system), x0, tol=1e-9, criterion="flock", t_max=1e4)
-    print(f"new initial condition: I_flock true = {mt.flocking_score(true_run.deriv):.4f}, "
-          f"learned = {mt.flocking_score(learned_run.deriv):.4f}")
+    # the learned interaction from new initial conditions
+    rng = np.random.default_rng(99)
+    x0s = [sample_x0(rng) for _ in range(2)]
+    true_runs = [ss.simulate(system, x0, tol=1e-9, criterion="flock", t_max=1e4, n_save=300) for x0 in x0s]
+    learned_runs = [ss.simulate(learned.as_system(system), x0, tol=1e-9, criterion="flock", t_max=1e4, n_save=300)
+                    for x0 in x0s]
+    for a, b in zip(true_runs, learned_runs):
+        print(f"new initial condition: I_flock true = {mt.flocking_score(a.deriv):.4f}, "
+              f"learned = {mt.flocking_score(b.deriv):.4f}")
+    pl.plot_steady_states(true_runs, learned_runs, types=system.types, path="predator_prey_flock_states.png")
+    pl.plot_trajectories(true_runs, learned_runs, types=system.types, path="predator_prey_flock_trajectories.png")
+    print("figures: predator_prey_flock_kernels.png, _states.png, _trajectories.png")
 
 
 if __name__ == "__main__":

@@ -166,3 +166,13 @@ def recover_scale(template, learned: LearnedKernels, x0s, T_types, v0s=None, tol
         if opt.fun < best_val:
             best, best_val = {0: float(np.exp(opt.x))}, float(opt.fun)
     return learned.with_scale(best), dict(method="search", ratio=ratio, objective=best_val)
+
+
+def stopping_time_curve(template, learned: LearnedKernels, x0s, scales, v0s=None, tol=1e-9, criterion="auto",
+                        **sim_kwargs):
+    """Mean stopping time T(c) of the learned dynamics rescaled by c, for each c in scales (one species).
+
+    This is the curve behind Algorithm 1: the recovered c is where T(c) meets the observed mean T^m."""
+    T = [np.nanmean(_stopping_times(template, learned, {0: float(c)}, x0s, v0s, tol, criterion, **sim_kwargs)[:, 0])
+         for c in scales]
+    return np.asarray(scales, float), np.array(T)

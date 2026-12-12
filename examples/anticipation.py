@@ -11,6 +11,7 @@ import numpy as np
 
 import learning_steady_states as ss
 from learning_steady_states import anticipation, diagnostics as dg, metrics as mt, models
+from learning_steady_states import plotting as pl
 
 
 def normalized_gap(f, g):
@@ -44,6 +45,13 @@ def main():
     print(f"phi^A   : {normalized_gap(true['phi_A'](grid), rec['phi_A'](grid)):.1e}")
     R, XI = np.meshgrid(grid, np.linspace(-0.2, 0.2, 41))
     print(f"phi^E   : {normalized_gap(true['phi_E'](R, XI), rec['phi_E'](R, XI)):.1e}  (r in supp(rho_T), |xi| <= 0.2)")
+
+    pl.plot_kernels(snap, learned, system.phi_E, "anticipation_phiA.png")
+    pl.plot_potential(r, true["U"], rec["U"], path="anticipation_U.png")
+    c = np.sum(true["phi_A"](grid) * rec["phi_A"](grid)) / np.sum(rec["phi_A"](grid) ** 2)   # common scale
+    pl.plot_kernel_surface(true["phi_E"], lambda r_, xi: c * rec["phi_E"](r_, xi), (lo, hi), (-0.2, 0.2),
+                           path="anticipation_phiE.png")
+    print("figures: anticipation_phiA.png, anticipation_U.png, anticipation_phiE.png")
 
 
 if __name__ == "__main__":

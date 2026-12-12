@@ -99,3 +99,22 @@ def select_space(snap, k=0, kinds=("bspline",), P_tols=P_TOLS, degrees=(1, 2, 3)
         return None, table
     spec = {key: best[key] for key in ("kind", "P_tol", "degree", "clamped") if key in best}
     return spec, table
+
+
+def noise_sweep(snap, spaces_E, true_E, sigmas, rng=None, ker_tol=1e-12):
+    """Angle between true and learned kernels when the observed positions carry noise of size sigma.
+
+    For each sigma the positions are perturbed as in Snapshots.with_position_noise, the kernels are
+    learned again on the same hypothesis spaces, and theta^eps = min(theta, pi - theta) (the sign is
+    not fixed by the data) is recorded. Returns {(k, k'): array over sigmas}."""
+    from .learn import learn
+    from .metrics import angle
+    rng = np.random.default_rng(rng)
+    out = {}
+    for s in sigmas:
+        noisy = snap if s == 0 else snap.with_position_noise(s, rng)
+        learned, _ = learn(noisy, spaces_E, ker_tol=ker_tol)
+        for key in learned.coef_E:
+            th = angle(true_E[key], learned.phi_E(*key), snap.block(*key).r)
+            out.setdefault(key, []).append(min(th, np.pi - th))
+    return {key: np.array(v) for key, v in out.items()}
