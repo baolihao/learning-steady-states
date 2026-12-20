@@ -15,6 +15,9 @@ final states as blue (and red) dots with unit velocity arrows, figures saved at 
     plot_noise              theta^eps against the noise level
     plot_spectral_heatmap   lambda_2 / lambda_1 and theta as heat maps (Appendix C)
     plot_tolerance          lambda_1, lambda_2 and theta against the stopping tolerance (Appendix C)
+    plot_ambiguity          kernels that explain the same steady states (null space of dimension > 1)
+    plot_selection          lambda_2 / lambda_1 of the candidate spaces of the automatic selection
+    animate                 true and learned dynamics side by side, as a GIF
 """
 from __future__ import annotations
 
@@ -77,7 +80,10 @@ def _legend(ax, ax2, **kw):
 def _matched(phi, phi_hat, x, normalize):
     """phi and phi_hat on the grid x. normalize=True rescales phi_hat to the norm of phi and matches its
     sign (directions are compared, as for a zero right-hand side)."""
-    f, g = phi(x), phi_hat(x)
+    g = phi_hat(x)
+    if phi is None:
+        return None, g
+    f = phi(x)
     if normalize:
         g = g * np.sqrt(np.sum(f ** 2) / np.sum(g ** 2))
         if np.sum(f * g) < 0:
@@ -91,7 +97,8 @@ def kernel_panel(ax, r, phi, phi_hat, sub="", normalize=True, r_ref=None, linewi
     r = np.asarray(r)
     x = np.linspace(r.min(), r.max(), bins)
     f, g = _matched(phi, phi_hat, x, normalize)
-    ax.plot(x, f, color="black", linestyle="-", linewidth=linewidth, label=rf"$\phi{sub}$")
+    if f is not None:
+        ax.plot(x, f, color="black", linestyle="-", linewidth=linewidth, label=rf"$\phi{sub}$")
     ax.plot(x, g, color="blue", linestyle="--", linewidth=linewidth, label=rf"$\hat{{\phi}}{sub}$")
     ax.set_xlabel("r (pairwise distance)")
     ax2 = _rho_background(ax, r, r_ref, bins)
@@ -101,7 +108,7 @@ def kernel_panel(ax, r, phi, phi_hat, sub="", normalize=True, r_ref=None, linewi
 
 
 def plot_kernels(snap, learned, true_kernels, path=None, normalize=True, names=None, snap_ref=None):
-    """One panel per learned block (k, k'): true kernel, learned kernel and rho_T of that block.
+    """One panel per learned block (k, k'): true kernel (if true_kernels is given), learned kernel and rho_T.
 
     snap_ref : a larger sample of the same steady states, drawn as rho_T^{M_true} (optional).
     names    : letters for the types in the subscripts, e.g. {0: "s", 1: "p"}; dropped for one type."""
@@ -115,7 +122,8 @@ def plot_kernels(snap, learned, true_kernels, path=None, normalize=True, names=N
         for ax, key in zip(axes[0], keys):
             sub = "" if single else "_{%s%s}" % (letter(key[0]), letter(key[1]))
             r_ref = None if snap_ref is None else snap_ref.block(*key).r
-            kernel_panel(ax, snap.block(*key).r, true_kernels[key], learned.phi_E(*key), sub, normalize, r_ref,
+            kernel_panel(ax, snap.block(*key).r, None if true_kernels is None else true_kernels[key],
+                         learned.phi_E(*key), sub, normalize, r_ref,
                          linewidth=3 if single else 2,
                          legend_kw=None if single else dict(loc="upper right", fontsize=14))
         _save(fig, path)
@@ -469,3 +477,176 @@ def plot_tolerance(tols, medians, path_lambda=None, path_theta=None, labels=None
         fig2.tight_layout()
         _save(fig2, path_theta)
     return fig, fig2
+
+
+# ------------------------------------------------------------------------------- ambiguity
+def _observed_distances(r, max_atoms=60, digits=4):
+    """Distances at which to draw a kernel that the data determine only on supp(rho_T).
+
+    Distances equal up to `digits` relative digits form one group, and each group is represented by an
+    observed distance (rounding is used for grouping only, so that the value never moves to a cell of a
+    piecewise space without data). Returns (x, atomic): the group representatives if there are at most
+    max_atoms groups, else 400 quantiles of r."""
+    _, idx = np.unique(np.round(r / r.max(), digits), return_index=True)
+    if len(idx) <= max_atoms:
+        return np.sort(r[idx]), True
+    return np.unique(np.quantile(r, np.linspace(0, 1, 400))), False
+
+
+def plot_ambiguity(snap, fit, k=0, n=5, true_kernels=None, null_tol=1e-10, rng=0, path=None, names=None):
+    """Kernels of receiving type k that explain the observed steady states equally well (zero
+    right-hand side).
+
+    With a numerical null space of dimension >= 2 in the chosen space, draws the estimate and n - 1
+    random unit combinations of null directions (fit.admissible): different kernels, identical
+    equilibria. Otherwise draws the estimate and the next eigenvectors (fit.eigenmodes), which do not fit
+    the data. One panel per interaction block acting on k. The kernels are drawn only at the observed
+    distances, marked by a rug at the bottom, since the data determine them only on supp(rho_T).
+    true_kernels {(k, k'): phi} adds the true kernel, normalized like the others (optional)."""
+    plt = _pyplot()
+    from matplotlib.lines import Line2D
+    from matplotlib.transforms import blended_transform_factory
+    from .diagnostics import admissible_kernels, eigenmodes
+    res = fit.by_type[k]
+    if res.regime != "zero-rhs":
+        raise ValueError("plot_ambiguity draws a zero right-hand side problem")
+    nullity = res.nullity(null_tol)
+    same = nullity >= 2
+    kernels, _ = admissible_kernels(fit, k, n, null_tol, rng) if same else eigenmodes(fit, k, n)
+    blocks = [key for key in kernels[0] if key[0] == "E"]
+    letter = (lambda j: str(names[j])) if names else str
+    single = len(blocks) == 1
+    rs = {b: snap.block(k, b[1]).r for b in blocks}
+
+    def norm2(kset):                         # joint rho_T-weighted norm over the blocks of k (as G_k)
+        return sum(np.mean(kset[b](rs[b]) ** 2 * rs[b] ** 2) for b in blocks)
+
+    true = None
+    if true_kernels is not None:
+        tk = {b: true_kernels[(k, b[1])] for b in blocks}
+        c = 1.0 / np.sqrt(norm2(tk))
+        true = {b: (lambda f: (lambda x: c * f(x)))(tk[b]) for b in blocks}
+    ref = true if true is not None else kernels[0]       # signs are matched to this reference
+    dark, light = "#1f4e9c", "#8fb3e0"
+    with plt.rc_context(paper_style(16 if single else 14)):
+        fig, axes = plt.subplots(1, len(blocks), figsize=(6, 4.2) if single else (5 * len(blocks), 4.2),
+                                 squeeze=False, constrained_layout=True)
+        for ax, b in zip(axes[0], blocks):
+            x, atomic = _observed_distances(rs[b])
+            mk = dict(marker="o", markersize=4) if atomic else {}
+            for i, kset in enumerate(kernels[1:], start=1):
+                sign = np.sign(sum(np.mean(kset[bb](rs[bb]) * ref[bb](rs[bb]) * rs[bb] ** 2) for bb in blocks)) or 1.0
+                ax.plot(x, sign * kset[b](x), color=light, alpha=0.7, linewidth=1.3, zorder=1, **mk)
+            sign = np.sign(sum(np.mean(kernels[0][bb](rs[bb]) * ref[bb](rs[bb]) * rs[bb] ** 2) for bb in blocks)) or 1.0
+            ax.plot(x, sign * kernels[0][b](x), color=dark, linewidth=1.8, zorder=3, **mk)
+            if true is not None:                        # wider and behind, so that it shows where they agree
+                ax.plot(x, true[b](x), color="black", linewidth=3.6, zorder=2, **dict(mk, markersize=6) if mk else {})
+            ax.axhline(0, color="0.8", linewidth=0.8, zorder=0)
+            rug = x if atomic else np.quantile(rs[b], np.linspace(0, 1, 100))
+            ax.plot(rug, np.zeros_like(rug), "|", color="0.55", markersize=10,
+                    transform=blended_transform_factory(ax.transData, ax.transAxes), clip_on=False)
+            ax.set_xlabel("r (pairwise distance)")
+            if not single:
+                ax.set_title(r"$\phi_{%s%s}$" % (letter(k), letter(b[1])), loc="left")
+            for side in ("top", "right"):
+                ax.spines[side].set_visible(False)
+        handles = ([Line2D([], [], color="black", linewidth=3.6, label="True")] if true is not None else []) + [
+            Line2D([], [], color=dark, linewidth=1.8, label="Estimated"),
+            Line2D([], [], color=light, linewidth=1.3, label="Alternative solutions" if same else "Next eigenvectors")]
+        fig.legend(handles=handles, loc="outside lower center", ncol=len(handles), frameon=False,
+                   fontsize=12 if single else 11)
+        fig.suptitle("Different kernels, identical equilibria" if same
+                     else "Unique up to sign and scale" if nullity == 1
+                     else "No exact null direction: the estimate and the next eigenvectors",
+                     fontsize=15 if single else 14)
+        _save(fig, path)
+    return fig
+
+
+# ------------------------------------------------------------------------------- selection
+def plot_selection(table, spec=None, path=None):
+    """lambda_2 / lambda_1 of the candidate spaces (diagnostics.select_space) as a heat map: P_tol across,
+    degree down, one panel per kind of space. Candidates that fail the spectral tests are grey, those
+    that could not be built (too few breakpoints for the degree) are white, the selected one is starred."""
+    plt = _pyplot()
+    from matplotlib.colors import LogNorm
+    kinds = sorted({row["kind"] for row in table})
+    P_tols = sorted({row["P_tol"] for row in table}, reverse=True)
+    degrees = sorted({row["degree"] for row in table})
+    ok = [row["ratio"] for row in table if row["admissible"]]
+    norm = LogNorm(vmin=min(ok), vmax=max(ok)) if ok else None
+    with plt.rc_context(paper_style(14)):
+        fig, axes = plt.subplots(1, len(kinds), figsize=(0.75 * len(P_tols) * len(kinds) + 1.5, 0.8 * len(degrees) + 1.6),
+                                 squeeze=False, constrained_layout=True)
+        for ax, kind in zip(axes[0], kinds):
+            Z = np.full((len(degrees), len(P_tols)), np.nan)
+            grey = np.zeros_like(Z, bool)
+            for row in table:
+                if row["kind"] != kind:
+                    continue
+                i, j = degrees.index(row["degree"]), P_tols.index(row["P_tol"])
+                if row["admissible"]:
+                    Z[i, j] = row["ratio"]
+                else:
+                    grey[i, j] = True
+            ax.imshow(np.where(grey, 1.0, np.nan), cmap="Greys", vmin=0, vmax=4, aspect="auto")
+            im = ax.imshow(Z, cmap="viridis", norm=norm, aspect="auto")
+            if spec is not None and spec.get("kind", "bspline") == kind:
+                ax.plot(P_tols.index(spec["P_tol"]), degrees.index(spec["degree"]), marker="*", color="red",
+                        markersize=18, markeredgecolor="white")
+            ax.set_xticks(range(len(P_tols)), [f"{p:g}" for p in P_tols], rotation=45)
+            ax.set_yticks(range(len(degrees)), degrees)
+            ax.set_xlabel(r"$P^{\mathrm{tol}}$")
+            ax.set_ylabel("degree")
+            ax.set_title(kind)
+        if ok:
+            fig.colorbar(im, ax=axes[0].tolist(), label=r"$\lambda_2/\lambda_1$")
+        _save(fig, path)
+    return fig
+
+
+# ------------------------------------------------------------------------------- animation
+def animate(true_system, learned_system, x0, v0=None, path=None, frames=80, tol=1e-9, criterion="auto",
+            t_max=1e6, t_first=1e-5, fps=12, hold=12, titles=("true dynamics", "learned dynamics"), size=(9, 4.6),
+            dpi=80):
+    """True and learned dynamics from the same initial state, side by side, saved as a GIF (Pillow).
+
+    Both runs are integrated to the later of their two stopping times and sampled at frames times,
+    spaced geometrically from t_first * T to T so that the early motion is visible. Each frame is centred at the mean
+    position, so that moving flocks stay in view. Agents of type 0 and 1 are blue and red. The last
+    frame is held for hold frames. Returns the list of frames as RGB arrays."""
+    plt = _pyplot()
+    from .systems import simulate
+    T = max(float(np.ravel(simulate(s, x0, v0, tol=tol, criterion=criterion, t_max=t_max).T)[0])
+            for s in (true_system, learned_system))
+    times = np.concatenate([[0.0], np.geomspace(T * t_first, T, frames - 1)])
+    runs = [simulate(s, x0, v0, criterion=None, t_max=T, n_save=times).trajectory for s in (true_system, learned_system)]
+    paths = [run.x - run.x.mean(axis=1, keepdims=True) for run in runs]
+    lim = 1.1 * max(np.abs(p).max() for p in paths)
+    colors = np.array(_DOT)[np.asarray(true_system.types) % len(_DOT)]
+    images = []
+    with plt.rc_context(paper_style(14)):
+        fig, axes = plt.subplots(1, 2, figsize=size, dpi=dpi)
+        dots = []
+        for ax, title, p in zip(axes, titles, paths):
+            ax.set_xlim(-lim, lim)
+            ax.set_ylim(-lim, lim)
+            ax.set_aspect("equal")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.set_title(title)
+            dots.append(ax.scatter(p[0, :, 0], p[0, :, 1], s=30, c=colors))
+        label = fig.text(0.5, 0.03, "", ha="center")
+        fig.subplots_adjust(left=0.02, right=0.98, top=0.88, bottom=0.1, wspace=0.05)
+        for f in range(frames):
+            for d, p in zip(dots, paths):
+                d.set_offsets(p[f])
+            label.set_text(f"t = {times[f]:.3g}")
+            fig.canvas.draw()
+            images.append(np.asarray(fig.canvas.buffer_rgba())[..., :3].copy())
+        plt.close(fig)
+    if path is not None:
+        from PIL import Image
+        pics = [Image.fromarray(im) for im in images + [images[-1]] * hold]
+        pics[0].save(path, save_all=True, append_images=pics[1:], duration=int(1000 / fps), loop=0)
+    return images

@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the paper below."
+title: "learning-steady-states"
+version: 0.1.0
+license: MIT
+repository-code: "https://github.com/baolihao/learning-steady-states"
+authors:
+  - family-names: Hao
+    given-names: Baoli
+  - family-names: Maggioni
+    given-names: Mauro
+  - family-names: Zhong
+    given-names: Ming
+preferred-citation:
+  type: article
+  title: "Learning Interaction Kernels from Collective Steady States"
+  authors:
+    - family-names: Hao
+      given-names: Baoli
+    - family-names: Maggioni
+      given-names: Mauro
+    - family-names: Zhong
+      given-names: Ming
+  year: 2026
+  journal: "arXiv preprint"
+  identifiers:
+    - type: other
+      value: "arXiv:2609.12004"
+  url: "https://arxiv.org/abs/2609.12004"

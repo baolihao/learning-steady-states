@@ -1,5 +1,9 @@
-"""Spectral diagnostics of a zero right-hand-side problem (Proposition 1, Section 4.4, Appendix C)."""
+"""Spectral diagnostics of a zero right-hand-side problem (Proposition 1, Section 4.4, Appendix C), and
+what the data identify within a hypothesis space (identifiability, admissible_kernels)."""
 from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
 
 import numpy as np
 from .basis import build_spaces
@@ -122,3 +126,155 @@ def noise_sweep(snap, spaces_E, true_E, sigmas, rng=None, ker_tol=1e-12, force=N
             th = angle(true_E[key], learned.phi_E(*key), snap.block(*key).r)
             out.setdefault(key, []).append(min(th, np.pi - th))
     return {key: np.array(v) for key, v in out.items()}
+
+
+# ------------------------------------------------------------------------------ identifiability
+@dataclass
+class Identifiability:
+    """What the data determine for receiving type k, within the chosen hypothesis space.
+
+    nullity : number of observable kernel directions that leave the fit unchanged at tolerance
+              null_tol (ReceivingResult.nullity). Zero right-hand side: the kernel is determined up to
+              sign and scale when nullity == 1. Least squares: the solution is unique when nullity == 0,
+              which is the injectivity condition of the design matrix.
+    """
+
+    k: int
+    regime: str
+    dim: int
+    observable: int
+    null_tol: float
+    nullity: int
+    lam1: Optional[float] = None
+    lam2: Optional[float] = None
+    lam_max: Optional[float] = None
+    residual: Optional[float] = None
+
+    @property
+    def rank(self):
+        """Rank of the design matrix on the observable subspace (least squares)."""
+        return None if self.regime == "zero-rhs" else self.observable - self.nullity
+
+    @property
+    def gap(self):
+        return None if self.lam1 is None else self.lam2 - self.lam1
+
+    @property
+    def ratio(self):
+        if self.lam1 is None:
+            return None
+        return self.lam2 / max(self.lam1, 1e-14 * self.lam_max)
+
+    @property
+    def unique(self):
+        """True if the data determine one kernel direction (zero right-hand side) or one kernel
+        (least squares) in the chosen space."""
+        return self.nullity == (1 if self.regime == "zero-rhs" else 0)
+
+    def verdict(self):
+        if self.regime != "zero-rhs":
+            if self.nullity == 0:
+                return "Nonzero right-hand side: the least-squares solution is unique in the chosen space."
+            return (f"Nonzero right-hand side, but the design matrix has rank {self.rank} on an observable "
+                    f"space of dimension {self.observable}: {self.nullity} kernel directions leave the fit "
+                    "unchanged, so the least-squares solution is not unique.")
+        if self.nullity == 1:
+            return "Unique direction within the chosen space, up to sign and scale."
+        if self.nullity > 1:
+            return (f"{self.nullity} independent kernel directions explain the steady states equally well. "
+                    "The data determine only this subspace.")
+        weak = " The separation is weak." if self.ratio < 10 else ""
+        return (f"No exact null direction at this tolerance. The closest direction is separated from "
+                f"the next by lambda_2 / lambda_1 = {self.ratio:.1e}.{weak}")
+
+    def __str__(self):
+        rows = [("Regime", self.regime), ("Dimension of the space", f"{self.dim}"),
+                ("Observable dimension", f"{self.observable}")]
+        if self.regime != "zero-rhs":
+            rows += [("Design matrix rank", f"{self.rank}"), ("Residual", f"{self.residual:.2e}")]
+        else:
+            rows += [("Numerical nullity", f"{self.nullity}"), ("lambda_1", f"{self.lam1:.2e}"),
+                     ("lambda_2", f"{self.lam2:.2e}"), ("Spectral gap", f"{self.gap:.2e}")]
+        width = max(len(a) for a, _ in rows)
+        body = "\n".join(f"  {a:<{width}}  {b}" for a, b in rows)
+        return f"Identifiability, receiving type {self.k}\n{body}\n  {self.verdict()}"
+
+
+class Diagnosis(dict):
+    """{k: Identifiability}, printed as one block per receiving type."""
+
+    @property
+    def unique(self):
+        return all(v.unique for v in self.values())
+
+    def __str__(self):
+        return "\n\n".join(str(v) for _, v in sorted(self.items()))
+
+    __repr__ = __str__
+
+
+def identifiability(fit, null_tol=1e-10) -> Diagnosis:
+    """Identifiability of each receiving type of a fit (learn's FitResult), relative to the chosen
+    hypothesis space and the tolerance null_tol (relative to lambda_max, or to sigma_max^2 for least squares)."""
+    out = Diagnosis()
+    for k, r in fit.by_type.items():
+        base = dict(k=k, regime=r.regime, dim=r.ops.n, observable=r.W.shape[1], null_tol=null_tol,
+                    nullity=r.nullity(null_tol))
+        if r.regime == "zero-rhs":
+            lam = r.eigenvalues
+            out[k] = Identifiability(**base, lam1=float(lam[0]),
+                                     lam2=float(lam[1]) if len(lam) > 1 else float("nan"), lam_max=float(lam[-1]))
+        else:
+            out[k] = Identifiability(**base, residual=r.residual)
+    return out
+
+
+def _as_kernels(fit, k, coefs):
+    """Coefficient vectors of receiving type k as {("E" or "A", k'): callable}."""
+    r = fit.by_type[k]
+    spaces = {**{("E", kp): s for (kk, kp), s in fit.kernels.spaces_E.items() if kk == k},
+              **{("A", kp): s for (kk, kp), s in fit.kernels.spaces_A.items() if kk == k}}
+    return [{key: spaces[key].function(c) for key, c in r.ops.split(a).items()} for a in coefs]
+
+
+def admissible_kernels(fit, k=0, n=5, null_tol=1e-10, rng=None):
+    """Kernel blocks of receiving type k that fit the data as well as the estimate, at tolerance null_tol.
+
+    Zero right-hand side: the estimate, followed, if the numerical null space has dimension m >= 2, by
+    n - 1 random unit combinations of the m null directions (G_k-normalized, Rayleigh quotient at most
+    null_tol * lambda_max). With m = 1 only the estimate is returned, and with m = 0 nothing.
+    Least squares: the minimum-norm solution, followed, if the design matrix is not injective on the
+    observable subspace, by n - 1 solutions that differ from it by random null directions of the same
+    G_k-norm as the solution. Their residual is the residual of the estimate.
+    For the next spectral directions, which do not fit the data, see eigenmodes.
+
+    Returns (kernels, values): a list of {("E" or "A", k'): callable} and, per kernel, its Rayleigh
+    quotient (zero right-hand side) or its residual (least squares).
+    """
+    r = fit.by_type[k]
+    m = r.nullity(null_tol)
+    rng = np.random.default_rng(rng)
+    if r.regime == "zero-rhs":
+        if m == 0:
+            return [], []
+        lam, vecs = r.eigenvalues, r.eigenvectors
+        C = [np.eye(m)[0]] + ([c / np.linalg.norm(c) for c in rng.standard_normal((n - 1, m))] if m >= 2 else [])
+        return _as_kernels(fit, k, [vecs[:, :m] @ c for c in C]), [float(c @ (lam[:m] * c)) for c in C]
+    z = np.linalg.lstsq(r.W, r.coef, rcond=None)[0]            # observable coordinates (W is G-orthonormal)
+    N = r.null_vectors[:, r.W.shape[1] - m:]
+    C = [np.zeros(m)] + ([c / np.linalg.norm(c) * np.linalg.norm(z) for c in rng.standard_normal((n - 1, m))]
+                         if m >= 1 else [])
+    return _as_kernels(fit, k, [r.W @ (z + N @ c) for c in C]), [r.residual] * len(C)
+
+
+def eigenmodes(fit, k=0, n=5):
+    """The first n G_k-orthonormal generalized eigenvectors of receiving type k as kernel blocks, with
+    their eigenvalues (zero right-hand side). The first is the estimate. The others show how far the
+    next spectral directions are from fitting the steady states.
+
+    Returns (kernels, lambdas)."""
+    r = fit.by_type[k]
+    if r.regime != "zero-rhs":
+        raise ValueError("eigenmodes are defined for a zero right-hand side")
+    m = min(n, r.eigenvectors.shape[1])
+    return _as_kernels(fit, k, [r.eigenvectors[:, j] for j in range(m)]), [float(v) for v in r.eigenvalues[:m]]

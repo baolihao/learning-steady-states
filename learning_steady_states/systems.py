@@ -172,7 +172,8 @@ def simulate(system, x0, v0=None, tol=1e-9, criterion="auto", t_max=1e4,
     criterion: "speed" (c1) or "flock" (c1-flock) for first order, "accel" (c2) or "mill" (milling,
     stops when 1 - I_mill(v, dv/dt) <= tol) for second order, "auto" for speed or accel, None to
     integrate up to t_max and sample there. See SteadyState for how the outcome is reported.
-    n_save: keep the path at n_save equally spaced times in [0, T] (for plotting trajectories).
+    n_save: keep the path at n_save equally spaced times in [0, T] (for plotting trajectories), or at the
+            times of an array n_save.
     """
     if criterion == "auto":
         criterion = "speed" if system.order == 1 else "accel"
@@ -180,6 +181,7 @@ def simulate(system, x0, v0=None, tol=1e-9, criterion="auto", t_max=1e4,
     if system.order == 2:
         y0 = np.concatenate([y0, np.asarray(v0, float).ravel()])
     n = system.N * system.d
+    keep = n_save is not None and (np.ndim(n_save) > 0 or bool(n_save))   # keep the path
 
     def state(y):
         x = y[:n].reshape(system.N, system.d)
@@ -187,9 +189,12 @@ def simulate(system, x0, v0=None, tol=1e-9, criterion="auto", t_max=1e4,
         return x, v, system.velocity_field(x, v)
 
     def path(sol):
-        if not n_save:
+        if not keep:
             return None
-        t = np.linspace(0.0, sol.t[-1], int(n_save))
+        if np.ndim(n_save):                                       # given times, within [0, T]
+            t = np.clip(np.asarray(n_save, float), 0.0, sol.t[-1])
+        else:
+            t = np.linspace(0.0, sol.t[-1], int(n_save))
         Y = sol.sol(t).T if sol.sol is not None else np.repeat(sol.y[:, -1][None], len(t), 0)
         x = Y[:, :n].reshape(len(t), system.N, system.d)
         v = Y[:, n:].reshape(len(t), system.N, system.d) if system.order == 2 else None
@@ -197,7 +202,7 @@ def simulate(system, x0, v0=None, tol=1e-9, criterion="auto", t_max=1e4,
 
     if criterion is None:
         sol = solve_ivp(system.rhs, (0.0, t_max), y0, method=method, rtol=rtol, atol=atol,
-                        dense_output=bool(n_save))
+                        dense_output=keep)
         status = "fixed-time" if sol.status == 0 else "failed"
         return SteadyState(*state(sol.y[:, -1]), sol.t[-1], np.full(system.K, np.nan), status, path(sol))
 
@@ -205,7 +210,7 @@ def simulate(system, x0, v0=None, tol=1e-9, criterion="auto", t_max=1e4,
     if _criterion(system, y0, criterion) <= tol:
         T_types = np.where(met_at_start, 0.0, np.nan)
         traj = None
-        if n_save:
+        if keep:
             x, v, _ = state(y0)
             traj = Trajectory(np.zeros(1), x[None], None if v is None else v[None])
         return SteadyState(*state(y0), 0.0, T_types, "initial", traj)
@@ -221,7 +226,7 @@ def simulate(system, x0, v0=None, tol=1e-9, criterion="auto", t_max=1e4,
         events.append(by_type)
 
     sol = solve_ivp(system.rhs, (0.0, t_max), y0, method=method, rtol=rtol, atol=atol, events=events,
-                    dense_output=bool(n_save))
+                    dense_output=keep)
     status = {1: "event", 0: "t_max"}.get(sol.status, "failed")
     T_types = np.full(system.K, np.nan)
     for k in range(system.K):

@@ -92,6 +92,22 @@ class Case:
         spaces = build_spaces(snap, space or self.space)
         return learn(snap, spaces, force=getattr(system, "force", None), **kwargs)
 
+    def fit(self, ens, M_est=5, calibrate=True, rng=0, space=None, scale_kwargs=None, **kwargs):
+        """Learn from an ensemble of this case and, for a zero right-hand side, recover sign and scale
+        from the first M_est initial states and stopping times (Sections 3.5, 3.6). Returns a FitResult.
+        scale_kwargs go to recover_scale, other keyword arguments to learn. For one species the closed form
+        of Algorithm 1 is refined with correct_tol=True, which re-evaluates the learned stopping times at the
+        tolerance Tol / c (pass scale_kwargs=dict(correct_tol=False) for the plain closed form)."""
+        snap = self.snapshots(ens)
+        N = _agents(snap)
+        fit = self.learn(snap, space=space, N=N, **kwargs)
+        if not (calibrate and self.scale_ambiguous):
+            return fit
+        template = self.system(N)[0]
+        v0s = None if ens.v0 is None else ens.v0[:M_est]
+        return fit.calibrate(snap, template, ens.x0[:M_est], ens.T_types[:M_est], v0s, rng=rng,
+                             **{**self.sim, "correct_tol": True, **(scale_kwargs or {})})
+
 
 def _agents(snap):
     return snap.x.shape[1]

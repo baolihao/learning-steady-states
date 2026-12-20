@@ -44,6 +44,23 @@ class Snapshots:
     deriv: Optional[np.ndarray] = None
     _blocks: dict = field(default_factory=dict, init=False, repr=False)
 
+    @classmethod
+    def from_positions(cls, x, types=None, velocities=None):
+        """First-order snapshots from positions x of shape (M, N, d). types defaults to one species.
+        velocities (dx/dt, same shape) are needed only for a nonzero right-hand side (moving flocks)."""
+        x = np.asarray(x, float)
+        types = np.zeros(x.shape[1], int) if types is None else types
+        return cls(x, types, order=1, deriv=None if velocities is None else np.asarray(velocities, float))
+
+    @classmethod
+    def from_states(cls, x, v, accelerations=None, types=None):
+        """Second-order snapshots from positions and velocities, shape (M, N, d), and the accelerations
+        dv/dt if observed (zero for flocks; see with_centripetal_accelerations for rigid rotation)."""
+        x = np.asarray(x, float)
+        types = np.zeros(x.shape[1], int) if types is None else types
+        return cls(x, types, order=2, v=np.asarray(v, float),
+                   deriv=None if accelerations is None else np.asarray(accelerations, float))
+
     def __post_init__(self):
         self.x = np.asarray(self.x, float)
         self.types = np.asarray(self.types, int)
