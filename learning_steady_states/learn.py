@@ -148,7 +148,7 @@ class FitResult(NamedTuple):
         from .diagnostics import eigenmodes
         return eigenmodes(self, k, n)
 
-    def plot_ambiguity(self, snap, k=0, n=5, true_kernels=None, null_tol=1e-10, rng=0, path=None, names=None):
+    def plot_ambiguity(self, snap, k=0, n=2, true_kernels=None, null_tol=1e-10, rng=0, path=None, names=None):
         """Plot kernels that explain the same steady states, see plotting.plot_ambiguity."""
         from .plotting import plot_ambiguity
         return plot_ambiguity(snap, self, k, n, true_kernels, null_tol, rng, path, names)

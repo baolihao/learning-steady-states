@@ -77,7 +77,7 @@ Can different interaction kernels produce the same steady states? It depends on 
 ```python
 snap = ens.snapshots
 fine = ss.learn(snap, dict(kind="piecewise", P_tol=0.01, degree=0))
-fine.plot_ambiguity(snap, true_kernels=system.phi_E)
+print(fine.diagnose()[0].nullity)         # 19
 ```
 
 | Hypothesis space | Independent solutions |
@@ -85,9 +85,7 @@ fine.plot_ambiguity(snap, true_kernels=system.phi_E)
 | Affine functions | 1 |
 | Piecewise constants | 19 |
 
-The same 20 rings determine a unique affine kernel up to sign and scale, yet admit 19 independent solutions among piecewise constants. `fit.diagnose()` reports this count, and `fit.admissible()` returns the kernels that fit the data equally well.
-
-<p align="center"><img src="docs/ring-ambiguity.png" alt="Kernels that produce the same rings, together with the true and the estimated kernel" width="60%"></p>
+The same 20 rings determine a unique affine kernel up to sign and scale, yet admit 19 independent solutions among piecewise constants. `fit.diagnose()` reports this count, `fit.admissible()` returns kernels that fit the data equally well, and `fit.plot_ambiguity()` draws them.
 
 ## Examples
 
