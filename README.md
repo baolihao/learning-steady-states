@@ -56,18 +56,15 @@ fit.plot_selection()                      # lambda_2 / lambda_1 of all candidate
 
 ## From snapshots to dynamics
 
-The learned crystal kernel comes from 50 final configurations only, with sign and scale from five initial states and stopping times. Started from new initial positions, the learned dynamics (right) forms the same crystal as the true one (left). The first expansion is slower, since the initial agents are closer than any distance the steady states sample, in the repulsive core of the kernel that the data do not determine.
+The ring kernel above comes from 20 final configurations, with sign and scale from initial states and stopping times. Started from new random positions, the learned dynamics (right) follows the true one (left) all the way to the ring.
 
-<p align="center"><img src="docs/crystal.gif" alt="Formation of a crystal under the true and the learned dynamics from the same initial positions" width="80%"></p>
+<p align="center"><img src="docs/ring.gif" alt="Formation of a ring under the true and the learned dynamics from the same initial positions" width="80%"></p>
 
 ```python
 import numpy as np
 
-case = cases.get("crystal")
-ens = case.generate(M=50, rng=1)
-fit = case.fit(ens)
 system, sample_x0, _ = case.system()
-fit.animate(system, sample_x0(np.random.default_rng(7)), path="crystal.gif")
+fit.animate(system, sample_x0(np.random.default_rng(7)), path="ring.gif")
 ```
 
 ## Identifiability
