@@ -72,20 +72,17 @@ fit.animate(system, sample_x0(np.random.default_rng(7)), path="crystal.gif")
 
 ## Identifiability
 
-Can different interaction kernels produce the same steady states? It depends on the hypothesis space.
+Whether the steady states determine the kernel depends on the hypothesis space. In a rich space many kernels fit the same data equally well, and `fit.diagnose()` counts them:
 
 ```python
 snap = ens.snapshots
-fine = ss.learn(snap, dict(kind="piecewise", P_tol=0.01, degree=0))
-print(fine.diagnose()[0].nullity)         # 19
+rich = ss.learn(snap, dict(kind="piecewise", P_tol=0.01, degree=0))
+print(rich.diagnose()[0].nullity)         # 19 independent kernels fit the 20 rings equally well
+auto = ss.learn(snap, basis="auto")
+print(auto.diagnose()[0].nullity)         # 1: unique up to sign and scale in the selected space
 ```
 
-| Hypothesis space | Independent solutions |
-|---|---|
-| Affine functions | 1 |
-| Piecewise constants | 19 |
-
-The same 20 rings determine a unique affine kernel up to sign and scale, yet admit 19 independent solutions among piecewise constants. `fit.diagnose()` reports this count, `fit.admissible()` returns kernels that fit the data equally well, and `fit.plot_ambiguity()` draws them.
+The spectral selection (`basis="auto"`) rejects spaces with more than one such direction. For the rings it selects the affine functions. `fit.admissible()` returns the kernels that fit the data equally well, and `fit.plot_ambiguity()` draws them.
 
 ## Examples
 
